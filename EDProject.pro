@@ -1,0 +1,36 @@
+QT += core widgets network
+
+CONFIG += c++17
+
+TARGET = EDProject
+TEMPLATE = app
+
+# 源文件
+SOURCES += \
+    main.cpp \
+    mainwindow.cpp \
+    datamodel.cpp \
+    ed2linewidget.cpp \
+    logger.cpp \
+    modelmanager.cpp \
+    tcpclient.cpp
+
+# 头文件
+HEADERS += \
+    mainwindow.h \
+    datamodel.h \
+    ed2linewidget.h \
+    logger.h \
+    modelmanager.h \
+    tcpclient.h
+
+# UI文件
+FORMS += \
+    mainwindow.ui
+
+# 输出目录
+DESTDIR = bin
+OBJECTS_DIR = build
+MOC_DIR = build
+RCC_DIR = build
+UI_DIR = build

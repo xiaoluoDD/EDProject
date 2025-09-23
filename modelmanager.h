@@ -1,0 +1,71 @@
+#ifndef MODELMANAGER_H
+#define MODELMANAGER_H
+
+#include <QObject>
+#include <QString>
+#include <QList>
+#include <QMap>
+
+class ModelManager : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit ModelManager(QObject *parent = nullptr);
+
+    // 车型信息结构
+    struct ModelInfo {
+        QString code;        // 车型代码
+        QString name;        // 车型名称
+        int quantity;        // 数量
+        
+        ModelInfo() : quantity(0) {}
+        ModelInfo(const QString &c, const QString &n, int q) 
+            : code(c), name(n), quantity(q) {}
+    };
+
+    // 添加车型
+    bool addModel(const QString &code, const QString &name, int quantity);
+    
+    // 移除车型
+    bool removeModel(const QString &code);
+    
+    // 更新车型数量
+    bool updateModelQuantity(const QString &code, int quantity);
+    
+    // 获取车型信息
+    ModelInfo getModelInfo(const QString &code) const;
+    
+    // 获取所有车型
+    QList<ModelInfo> getAllModels() const;
+    
+    // 获取车型代码列表（用于下拉框）
+    QStringList getModelCodes() const;
+    
+    // 获取车型显示文本（代码+名称）
+    QString getModelDisplayText(const QString &code) const;
+    
+    // 检查车型是否存在
+    bool hasModel(const QString &code) const;
+    
+    // 清空所有车型
+    void clearAllModels();
+    
+    // 获取车型总数
+    int getModelCount() const;
+
+signals:
+    void modelAdded(const ModelInfo &model);
+    void modelRemoved(const QString &code);
+    void modelUpdated(const ModelInfo &model);
+    void modelsCleared();
+    void modelCountChanged(int count);
+
+private:
+    QMap<QString, ModelInfo> m_models;
+    int m_modelCount;
+    
+    void emitModelCountChanged();
+};
+
+#endif // MODELMANAGER_H

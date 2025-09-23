@@ -1,0 +1,59 @@
+#ifndef TCPCLIENT_H
+#define TCPCLIENT_H
+
+#include <QObject>
+#include <QTcpSocket>
+#include <QTimer>
+#include <QDateTime>
+#include <QHostAddress>
+#include "logger.h"
+
+class TcpClient : public QObject
+{
+    Q_OBJECT
+
+public:
+    explicit TcpClient(QObject *parent = nullptr);
+    ~TcpClient();
+
+    // 连接和断开
+    bool connectToServer(const QString &ipAddress, quint16 port);
+    void disconnectFromServer();
+    bool isConnected() const;
+
+    // 发送数据
+    bool sendData(const QByteArray &data);
+    bool sendString(const QString &message);
+
+    // 获取连接信息
+    QString getServerAddress() const;
+    quint16 getServerPort() const;
+    QDateTime getLastHeartbeat() const;
+
+signals:
+    void connected();
+    void disconnected();
+    void dataReceived(const QByteArray &data);
+    void errorOccurred(const QString &error);
+    void heartbeatReceived();
+
+private slots:
+    void onConnected();
+    void onDisconnected();
+    void onDataReceived();
+    void onError(QAbstractSocket::SocketError error);
+    void sendHeartbeat();
+
+private:
+    void setupHeartbeatTimer();
+    void logMessage(const QString &message);
+
+    QTcpSocket *m_socket;
+    QTimer *m_heartbeatTimer;
+    QString m_serverAddress;
+    quint16 m_serverPort;
+    QDateTime m_lastHeartbeat;
+    bool m_isConnected;
+};
+
+#endif // TCPCLIENT_H
