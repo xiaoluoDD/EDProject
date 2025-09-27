@@ -8,10 +8,13 @@ MainWindow::MainWindow(QWidget *parent)
     , m_dataModel(new DataModel(this))
     , m_modelManager(new ModelManager(this))
     , m_tcpClient(new TcpClient(this))
+    , m_database(new Database(this))
     , m_currentLine("ED2")
     , m_ed2Name("ED2生产线")
     , m_ed3Name("ED3生产线")
     , m_totalRecords(0)
+    , m_selectedColor("#4ECDC4")
+    , m_isLoadingData(false)
 {
     qCInfo(logUI) << "MainWindow构造函数开始";
     
@@ -20,6 +23,9 @@ MainWindow::MainWindow(QWidget *parent)
     setupConnections();
     setupTable();
     updateStatus();
+    
+    // 初始化数据库
+    initializeDatabase();
     
     qCInfo(logUI) << "MainWindow初始化完成";
 }
@@ -46,13 +52,21 @@ void MainWindow::setupUI()
     
     // 设置状态栏
     statusBar()->showMessage("就绪");
+    
+    // 添加TCP连接状态标签到状态栏
+    QLabel *tcpStatusLabel = new QLabel("TCP连接: 未连接");
+    tcpStatusLabel->setObjectName("tcpStatusLabel");
+    tcpStatusLabel->setStyleSheet("QLabel { color: red; font-weight: bold; padding: 2px 8px; }");
+    statusBar()->addPermanentWidget(tcpStatusLabel);
+    
+    // 初始化连接状态
+    updateConnectionStatus();
 }
 
 void MainWindow::setupConnections()
 {
     // 按钮连接
-    connect(ui->pushButton_add, &QPushButton::clicked, this, &MainWindow::onAddRecord);
-    connect(ui->pushButton_clear, &QPushButton::clicked, this, &MainWindow::onClearTable);
+    // 数据录入连接已移除（UI元素已删除）
     
     // 菜单连接
     connect(ui->action_export, &QAction::triggered, this, &MainWindow::onExportData);
@@ -69,6 +83,7 @@ void MainWindow::setupConnections()
     // 车型管理连接
     connect(ui->pushButton_add_model, &QPushButton::clicked, this, &MainWindow::onAddModel);
     connect(ui->pushButton_clear_models, &QPushButton::clicked, this, &MainWindow::onClearModels);
+    connect(ui->pushButton_color_picker, &QPushButton::clicked, this, &MainWindow::onColorPickerClicked);
     connect(ui->pushButton_refresh, &QPushButton::clicked, this, &MainWindow::updateModelComboBox);
     connect(m_modelManager, &ModelManager::modelAdded, this, &MainWindow::onModelAdded);
     connect(m_modelManager, &ModelManager::modelRemoved, this, &MainWindow::onModelRemoved);
@@ -76,17 +91,19 @@ void MainWindow::setupConnections()
     connect(m_modelManager, &ModelManager::modelsCleared, this, &MainWindow::onModelsCleared);
     
     // 回车键添加记录
-    connect(ui->comboBox_model, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &MainWindow::onAddRecord);
+    // 车型下拉框连接已移除（UI元素已删除）
     
     // TCP通讯连接
     connect(ui->pushButton_connect, &QPushButton::clicked, this, &MainWindow::onConnectToServer);
     connect(ui->pushButton_disconnect, &QPushButton::clicked, this, &MainWindow::onDisconnectFromServer);
+    connect(ui->pushButton_save_tcp_config, &QPushButton::clicked, this, &MainWindow::onSaveTcpConfig);
     connect(ui->pushButton_apply_line, &QPushButton::clicked, this, &MainWindow::onApplyLineConfig);
     connect(m_tcpClient, &TcpClient::connected, this, &MainWindow::onTcpConnected);
     connect(m_tcpClient, &TcpClient::disconnected, this, &MainWindow::onTcpDisconnected);
     connect(m_tcpClient, &TcpClient::dataReceived, this, &MainWindow::onTcpDataReceived);
     connect(m_tcpClient, &TcpClient::errorOccurred, this, &MainWindow::onTcpError);
     connect(m_tcpClient, &TcpClient::heartbeatReceived, this, &MainWindow::onTcpHeartbeatReceived);
+    connect(m_tcpClient, &TcpClient::dataParsed, this, &MainWindow::onTcpDataParsed);
 }
 
 void MainWindow::setupTable()
@@ -98,7 +115,7 @@ void MainWindow::setupTable()
     
     // 设置数据记录表头
     QStringList headers;
-    headers << "记录时间" << "生产线" << "位置" << "托盘类型" << "车型" << "操作";
+    headers << "记录时间" << "车型代码" << "车型名称" << "数量" << "状态";
     ui->tableWidget_data->setHorizontalHeaderLabels(headers);
     
     // 设置车型管理表格属性
@@ -121,50 +138,9 @@ void MainWindow::setupTable()
 
 void MainWindow::onAddRecord()
 {
-    qCInfo(logData) << "开始添加记录";
-    
-    // 获取输入数据
-    QString lineName = ui->comboBox_line->currentText();
-    QString position = ui->comboBox_position->currentText();
-    QString trayType = ui->comboBox_tray_type->currentText();
-    QString modelType = ui->comboBox_model->currentText();
-    
-    qCDebug(logData) << QString("输入数据 - 生产线:%1, 位置:%2, 托盘类型:%3, 车型:%4")
-                    .arg(lineName).arg(position).arg(trayType).arg(modelType);
-    
-    // 验证输入
-    if (modelType.isEmpty()) {
-        qCWarning(logData) << "车型编号为空，显示警告";
-        QMessageBox::warning(this, "警告", "请输入车型编号！");
-        ui->comboBox_model->setFocus();
-        return;
-    }
-    
-    // 创建记录
-    DataModel::TrayRecord record;
-    record.recordTime = QDateTime::currentDateTime();
-    record.lineName = lineName;
-    record.position = position;
-    record.trayType = trayType;
-    record.modelType = modelType;
-    record.operation = getOperationText(position, trayType);
-    
-    // 添加到数据模型
-    m_dataModel->addRecord(record);
-    qCInfo(logData) << QString("记录已添加到数据模型 - 车型:%1, 操作:%2").arg(modelType).arg(record.operation);
-    
-    // 发送数据到服务器
-    sendRecordToServer(record);
-    
-    // 如果是ED2线入口数据，更新可视化界面
-    if (lineName == "ED2" && position == "入口") {
-        ui->ed2LineWidget->addDataAtEntry(modelType, trayType);
-        qCInfo(logED2) << QString("ED2线可视化界面已更新 - 车型:%1, 托盘类型:%2").arg(modelType).arg(trayType);
-    }
-    
-    // 更新状态
-    statusBar()->showMessage(QString("已添加记录: %1 - %2").arg(lineName).arg(modelType));
-    qCInfo(logData) << "记录添加完成";
+    // 手动添加记录功能已移除（UI元素已删除）
+    // 现在只能通过TCP通讯自动添加记录
+    qCInfo(logData) << "手动添加记录功能已禁用";
 }
 
 void MainWindow::onClearTable()
@@ -210,6 +186,11 @@ void MainWindow::onRecordAdded(const DataModel::TrayRecord &record)
 {
     addTableRow(record);
     updateStatus();
+    
+    // 只有在非加载数据时才保存到数据库
+    if (!m_isLoadingData) {
+        saveTrayRecordToDatabase(record);
+    }
 }
 
 void MainWindow::onRecordsCleared()
@@ -224,13 +205,40 @@ void MainWindow::onRecordCountChanged(int count)
     updateStatus();
 }
 
-void MainWindow::onED2DataExited(const QString &modelType, const QString &trayType)
+void MainWindow::onED2DataExited(const QString &modelType, const QString &quantity)
 {
-    qCInfo(logED2) << QString("ED2线数据退出 - 车型:%1, 托盘类型:%2").arg(modelType).arg(trayType);
+    qCInfo(logED2) << QString("ED2线数据退出 - 车型:%1, 数量:%2").arg(modelType).arg(quantity);
     
-    // 当ED2线数据退出时，可以在这里添加额外的处理逻辑
-    // 比如记录退出时间，或者发送到其他系统
-    statusBar()->showMessage(QString("ED2线数据退出: %1 - %2").arg(modelType).arg(trayType));
+    // 创建取出记录
+    DataModel::TrayRecord exitRecord;
+    exitRecord.recordTime = QDateTime::currentDateTime();
+    exitRecord.lineName = m_currentLine;
+    exitRecord.position = "出口";
+    exitRecord.trayType = "满托盘";
+    exitRecord.modelType = modelType;
+    exitRecord.operation = "物品取出";
+    
+    // 添加到数据模型
+    m_dataModel->addRecord(exitRecord);
+    qCInfo(logData) << QString("已添加取出记录 - 车型: %1").arg(modelType);
+    
+    // 输出取出后的状态
+    QList<::PositionData> afterData = ui->ed2LineWidget->getPositionData();
+    qCInfo(logData) << "取出后的位置状态:";
+    for (int i = 0; i < afterData.size(); ++i) {
+        const ::PositionData &pos = afterData[i];
+        if (!pos.isEmpty) {
+            qCInfo(logData) << QString("位置%1: %2, 数量:%3").arg(i).arg(pos.modelType).arg(pos.quantity);
+        } else {
+            qCInfo(logData) << QString("位置%1: 空").arg(i);
+        }
+    }
+    
+    // 保存位置数据到数据库
+    savePositionDataToDatabase();
+    
+    // 更新状态栏
+    statusBar()->showMessage(QString("ED2线物品取出: %1 - 数量: %2").arg(modelType).arg(quantity));
 }
 
 void MainWindow::addTableRow(const DataModel::TrayRecord &record)
@@ -241,20 +249,40 @@ void MainWindow::addTableRow(const DataModel::TrayRecord &record)
     // 记录时间
     ui->tableWidget_data->setItem(row, 0, new QTableWidgetItem(record.recordTime.toString("yyyy-MM-dd hh:mm:ss")));
     
-    // 生产线
-    ui->tableWidget_data->setItem(row, 1, new QTableWidgetItem(record.lineName));
+    // 车型代码 - 从车型名称中提取代码（需要从ModelManager获取）
+    QString modelCode = "";
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    for (const auto &model : models) {
+        if (model.name == record.modelType) {
+            modelCode = model.code;
+            break;
+        }
+    }
+    ui->tableWidget_data->setItem(row, 1, new QTableWidgetItem(modelCode));
     
-    // 位置
-    ui->tableWidget_data->setItem(row, 2, new QTableWidgetItem(record.position));
+    // 车型名称
+    ui->tableWidget_data->setItem(row, 2, new QTableWidgetItem(record.modelType));
     
-    // 托盘类型
-    ui->tableWidget_data->setItem(row, 3, new QTableWidgetItem(record.trayType));
+    // 数量 - 从车型信息中获取
+    int quantity = 0;
+    for (const auto &model : models) {
+        if (model.name == record.modelType) {
+            quantity = model.quantity;
+            break;
+        }
+    }
+    ui->tableWidget_data->setItem(row, 3, new QTableWidgetItem(QString::number(quantity)));
     
-    // 车型
-    ui->tableWidget_data->setItem(row, 4, new QTableWidgetItem(record.modelType));
-    
-    // 操作
-    ui->tableWidget_data->setItem(row, 5, new QTableWidgetItem(record.operation));
+    // 状态 - 根据操作类型显示
+    QString status = "";
+    if (record.operation.contains("送入") || record.operation.contains("投入")) {
+        status = "进入";
+    } else if (record.operation.contains("送出") || record.operation.contains("取出")) {
+        status = "取出";
+    } else {
+        status = record.operation;
+    }
+    ui->tableWidget_data->setItem(row, 4, new QTableWidgetItem(status));
 }
 
 QString MainWindow::getOperationText(const QString &position, const QString &trayType) const
@@ -302,19 +330,14 @@ void MainWindow::exportToCSV(const QString &filename)
 
 void MainWindow::updateStatus()
 {
-    ui->label_count->setText(QString("记录总数: %1").arg(m_totalRecords));
-    ui->progressBar->setMaximum(qMax(1, m_totalRecords));
-    ui->progressBar->setValue(m_totalRecords);
+    // 状态栏显示记录总数
+    statusBar()->showMessage(QString("记录总数: %1").arg(m_totalRecords));
 }
 
 void MainWindow::updateModelComboBox()
 {
-    ui->comboBox_model->clear();
-    QStringList codes = m_modelManager->getModelCodes();
-    for (const QString &code : codes) {
-        QString displayText = m_modelManager->getModelDisplayText(code);
-        ui->comboBox_model->addItem(displayText, code);
-    }
+    // 车型下拉框已移除（UI元素已删除）
+    // 此方法保留为空实现，避免编译错误
 }
 
 // 车型管理相关方法
@@ -333,7 +356,7 @@ void MainWindow::onAddModel()
         return;
     }
     
-    if (m_modelManager->addModel(code, name, quantity)) {
+    if (m_modelManager->addModel(code, name, quantity, m_selectedColor)) {
         ui->lineEdit_model_code->clear();
         ui->lineEdit_model_name->clear();
         ui->spinBox_model_quantity->setValue(1);
@@ -384,11 +407,31 @@ void MainWindow::onClearModels()
     }
 }
 
+void MainWindow::onColorPickerClicked()
+{
+    QColor currentColor = QColor(m_selectedColor);
+    QColor newColor = QColorDialog::getColor(currentColor, this, "选择车型颜色");
+    
+    if (newColor.isValid()) {
+        m_selectedColor = newColor.name();
+        // 更新颜色选择按钮的样式
+        ui->pushButton_color_picker->setStyleSheet(
+            QString("QPushButton { background-color: %1; color: white; border: 2px solid #333; border-radius: 3px; font-weight: bold; }")
+            .arg(m_selectedColor));
+        qCInfo(logData) << QString("颜色已选择: %1").arg(m_selectedColor);
+    }
+}
+
 void MainWindow::onModelAdded(const ModelManager::ModelInfo &model)
 {
     qCInfo(logData) << QString("车型已添加 - 代码:%1, 名称:%2").arg(model.code).arg(model.name);
     updateModelComboBox();
-    addModelTableRow(model);
+    
+    // 只有在非加载数据时才添加到表格和保存到数据库
+    if (!m_isLoadingData) {
+        addModelTableRow(model);
+        saveModelInfoToDatabase(model);
+    }
 }
 
 void MainWindow::onModelRemoved(const QString &code)
@@ -396,6 +439,13 @@ void MainWindow::onModelRemoved(const QString &code)
     qCInfo(logData) << QString("车型已移除 - 代码:%1").arg(code);
     updateModelComboBox();
     removeModelTableRow(code);
+    
+    // 从数据库删除
+    if (m_database->deleteModelInfo(code)) {
+        qCInfo(logData) << "车型已从数据库删除";
+    } else {
+        qCWarning(logData) << "车型数据库删除失败";
+    }
 }
 
 void MainWindow::onModelUpdated(const ModelManager::ModelInfo &model)
@@ -407,7 +457,7 @@ void MainWindow::onModelUpdated(const ModelManager::ModelInfo &model)
 void MainWindow::onModelsCleared()
 {
     qCInfo(logData) << "所有车型已清空";
-    ui->comboBox_model->clear();
+    // ui->comboBox_model->clear(); // UI元素已删除
     ui->tableWidget_models->setRowCount(0);
 }
 
@@ -424,6 +474,12 @@ void MainWindow::addModelTableRow(const ModelManager::ModelInfo &model)
     
     // 数量
     ui->tableWidget_models->setItem(row, 2, new QTableWidgetItem(QString::number(model.quantity)));
+    
+    // 颜色
+    QTableWidgetItem *colorItem = new QTableWidgetItem(model.color);
+    colorItem->setBackground(QColor(model.color));
+    colorItem->setForeground(QColor(model.color).lightness() > 128 ? Qt::black : Qt::white);
+    ui->tableWidget_models->setItem(row, 3, colorItem);
 }
 
 void MainWindow::removeModelTableRow(const QString &code)
@@ -444,6 +500,12 @@ void MainWindow::updateModelTableRow(const ModelManager::ModelInfo &model)
         if (item && item->text() == model.code) {
             ui->tableWidget_models->setItem(i, 1, new QTableWidgetItem(model.name));
             ui->tableWidget_models->setItem(i, 2, new QTableWidgetItem(QString::number(model.quantity)));
+            
+            // 更新颜色
+            QTableWidgetItem *colorItem = new QTableWidgetItem(model.color);
+            colorItem->setBackground(QColor(model.color));
+            colorItem->setForeground(QColor(model.color).lightness() > 128 ? Qt::black : Qt::white);
+            ui->tableWidget_models->setItem(i, 3, colorItem);
             break;
         }
     }
@@ -482,6 +544,39 @@ void MainWindow::onDisconnectFromServer()
 {
     qCInfo(logData) << "用户请求断开连接";
     m_tcpClient->disconnectFromServer();
+}
+
+void MainWindow::onSaveTcpConfig()
+{
+    qCInfo(logData) << "保存TCP配置";
+    
+    // 获取UI中的配置值
+    QString serverHost = ui->lineEdit_server_ip->text().trimmed();
+    int serverPort = ui->spinBox_server_port->value();
+    
+    // 验证配置
+    if (serverHost.isEmpty()) {
+        QMessageBox::warning(this, "警告", "服务器IP地址不能为空！");
+        return;
+    }
+    
+    // 创建TCP配置对象
+    TcpConfig config;
+    config.serverHost = serverHost;
+    config.serverPort = serverPort;
+    config.heartbeatInterval = 30000; // 默认30秒
+    config.reconnectInterval = 5000;   // 默认5秒
+    config.autoReconnect = true;      // 默认自动重连
+    config.lastConnected = QDateTime::currentDateTime();
+    
+    // 保存到数据库
+    if (m_database->saveTcpConfig(config)) {
+        QMessageBox::information(this, "成功", "TCP配置已保存到数据库！");
+        qCInfo(logData) << QString("TCP配置已保存 - 服务器:%1:%2").arg(serverHost).arg(serverPort);
+    } else {
+        QMessageBox::critical(this, "错误", "TCP配置保存失败！");
+        qCWarning(logData) << "TCP配置保存失败";
+    }
 }
 
 void MainWindow::onTcpConnected()
@@ -545,6 +640,9 @@ void MainWindow::onApplyLineConfig()
     // 保存配置
     saveLineConfig();
     
+    // 保存到数据库
+    saveLineConfigToDatabase();
+    
     // 更新界面显示
     updateLineDisplayNames();
     
@@ -554,19 +652,34 @@ void MainWindow::onApplyLineConfig()
 
 void MainWindow::updateConnectionStatus()
 {
-    if (m_tcpClient->isConnected()) {
-        ui->label_connection_status->setText("连接状态: 已连接");
-        ui->label_connection_status->setStyleSheet("color: green; font-weight: bold;");
-        
-        QDateTime lastHeartbeat = m_tcpClient->getLastHeartbeat();
-        if (lastHeartbeat.isValid()) {
-            ui->label_last_heartbeat->setText(QString("最后心跳: %1")
-                                            .arg(lastHeartbeat.toString("hh:mm:ss")));
+    // 更新TCP连接状态标签
+    QLabel *tcpStatusLabel = statusBar()->findChild<QLabel*>("tcpStatusLabel");
+    if (tcpStatusLabel) {
+        if (m_tcpClient->isConnected()) {
+            tcpStatusLabel->setText("TCP连接: 已连接");
+            tcpStatusLabel->setStyleSheet("QLabel { color: green; font-weight: bold; padding: 2px 8px; }");
+        } else {
+            tcpStatusLabel->setText("TCP连接: 未连接");
+            tcpStatusLabel->setStyleSheet("QLabel { color: red; font-weight: bold; padding: 2px 8px; }");
         }
-    } else {
-        ui->label_connection_status->setText("连接状态: 未连接");
-        ui->label_connection_status->setStyleSheet("color: red; font-weight: bold;");
-        ui->label_last_heartbeat->setText("最后心跳: 无");
+    }
+    
+    // 更新原有的连接状态标签（如果存在）
+    if (ui->label_connection_status) {
+        if (m_tcpClient->isConnected()) {
+            ui->label_connection_status->setText("连接状态: 已连接");
+            ui->label_connection_status->setStyleSheet("color: green; font-weight: bold;");
+            
+            QDateTime lastHeartbeat = m_tcpClient->getLastHeartbeat();
+            if (lastHeartbeat.isValid()) {
+                ui->label_last_heartbeat->setText(QString("最后心跳: %1")
+                                                .arg(lastHeartbeat.toString("hh:mm:ss")));
+            }
+        } else {
+            ui->label_connection_status->setText("连接状态: 未连接");
+            ui->label_connection_status->setStyleSheet("color: red; font-weight: bold;");
+            ui->label_last_heartbeat->setText("最后心跳: 无");
+        }
     }
 }
 
@@ -629,4 +742,443 @@ void MainWindow::sendRecordToServer(const DataModel::TrayRecord &record)
     } else {
         qCWarning(logData) << "发送数据到服务器失败";
     }
+}
+
+void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, unsigned int value2,
+                                unsigned char status2, unsigned int value3, unsigned int value4, const QString &timestamp)
+{
+    qCInfo(logData) << QString("TCP数据解析完成 - 状态1: 0x%1, 值1: %2, 值2: %3, 状态2: 0x%4, 值3: %5, 值4: %6")
+                    .arg(status1, 2, 16, QChar('0')).arg(value1).arg(value2)
+                    .arg(status2, 2, 16, QChar('0')).arg(value3).arg(value4);
+    
+    // 优先处理出口操作（第6字节为01）
+    if (status2 == 0x01) {
+        qCInfo(logData) << "检测到出口操作，取出最靠近出口的物品";
+        
+        // 从可视化界面取出最靠近出口的物品
+        if (ui->ed2LineWidget->removeDataAtExit()) {
+            qCInfo(logData) << "物品已从出口取出";
+        } else {
+            qCWarning(logData) << "没有物品可以取出";
+        }
+        
+        // 出口操作时不处理入口操作
+        return;
+    }
+    
+    // 处理状态1的数据（满托盘相关）
+    if (status1 != 0x00) {
+        QString statusDesc1;
+        QString trayType1;
+        QString position1;
+        
+        switch (status1) {
+            case 0x01:
+                statusDesc1 = "满托送入";
+                trayType1 = "满托盘";
+                position1 = "入口";
+                break;
+            case 0x04:
+                statusDesc1 = "满托送出";
+                trayType1 = "满托盘";
+                position1 = "出口";
+                break;
+            default:
+                statusDesc1 = QString("未知状态(0x%1)").arg(status1, 2, 16, QChar('0'));
+                break;
+        }
+        
+        if (!statusDesc1.isEmpty()) {
+            // 检查车型代码绑定
+            QString modelCode = QString::number(value1);
+            if (m_modelManager->hasModel(modelCode)) {
+                // 车型已绑定，获取车型信息
+                ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCode);
+                
+                // 创建记录
+                DataModel::TrayRecord record1;
+                record1.recordTime = QDateTime::fromString(timestamp, "yyyy-MM-dd hh:mm:ss");
+                record1.lineName = m_currentLine;
+                record1.position = position1;
+                record1.trayType = trayType1;
+                record1.modelType = modelInfo.name; // 使用车型名称
+                record1.operation = statusDesc1;
+                
+                // 添加到数据模型
+                m_dataModel->addRecord(record1);
+                
+                qCInfo(logData) << QString("已添加满托盘记录 - 车型: %1, 操作: %2").arg(modelInfo.name).arg(statusDesc1);
+                
+                // 如果是当前生产线入口数据，更新可视化界面
+                if (position1 == "入口") {
+                    ui->ed2LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
+                    qCInfo(logED2) << QString("可视化界面已更新 - 车型:%1, 数量:%2, 颜色:%3")
+                                   .arg(modelInfo.name).arg(modelInfo.quantity).arg(modelInfo.color);
+                    
+                    // 保存位置数据到数据库
+                    savePositionDataToDatabase();
+                }
+            } else {
+                // 车型未绑定，弹窗提示
+                QString message = QString("车型代码未绑定！\n\n车型代码: %1 (十进制)\n请先在车型管理中添加此车型代码").arg(value1);
+                QMessageBox::warning(this, "车型未绑定", message);
+                qCWarning(logData) << QString("车型代码未绑定 - 代码: %1").arg(value1);
+            }
+        }
+    }
+    
+    // 处理状态2的数据（空托盘相关）
+    if (status2 != 0x00) {
+        QString statusDesc2;
+        QString trayType2;
+        QString position2;
+        
+        switch (status2) {
+            case 0x01:
+                statusDesc2 = "空托送入";
+                trayType2 = "空托盘";
+                position2 = "入口";
+                break;
+            case 0x04:
+                statusDesc2 = "空托送出";
+                trayType2 = "空托盘";
+                position2 = "出口";
+                break;
+            default:
+                statusDesc2 = QString("未知状态(0x%1)").arg(status2, 2, 16, QChar('0'));
+                break;
+        }
+        
+        if (!statusDesc2.isEmpty()) {
+            // 检查车型代码绑定
+            QString modelCode = QString::number(value3);
+            if (m_modelManager->hasModel(modelCode)) {
+                // 车型已绑定，获取车型信息
+                ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCode);
+                
+                // 创建记录
+                DataModel::TrayRecord record3;
+                record3.recordTime = QDateTime::fromString(timestamp, "yyyy-MM-dd hh:mm:ss");
+                record3.lineName = m_currentLine;
+                record3.position = position2;
+                record3.trayType = trayType2;
+                record3.modelType = modelInfo.name; // 使用车型名称
+                record3.operation = statusDesc2;
+                
+                // 添加到数据模型
+                m_dataModel->addRecord(record3);
+                
+                qCInfo(logData) << QString("已添加空托盘记录 - 车型: %1, 操作: %2").arg(modelInfo.name).arg(statusDesc2);
+                
+                // 如果是当前生产线入口数据，更新可视化界面
+                if (position2 == "入口") {
+                    ui->ed2LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
+                    qCInfo(logED2) << QString("可视化界面已更新 - 车型:%1, 数量:%2, 颜色:%3")
+                                   .arg(modelInfo.name).arg(modelInfo.quantity).arg(modelInfo.color);
+                    
+                    // 保存位置数据到数据库
+                    savePositionDataToDatabase();
+                }
+            } else {
+                // 车型未绑定，弹窗提示
+                QString message = QString("车型代码未绑定！\n\n车型代码: %1 (十进制)\n请先在车型管理中添加此车型代码").arg(value3);
+                QMessageBox::warning(this, "车型未绑定", message);
+                qCWarning(logData) << QString("车型代码未绑定 - 代码: %1").arg(value3);
+            }
+        }
+    }
+    
+    // 更新状态栏
+    statusBar()->showMessage(QString("TCP数据解析完成 - %1").arg(timestamp));
+}
+
+// 数据库相关方法实现
+void MainWindow::initializeDatabase()
+{
+    qCInfo(logData) << "初始化数据库";
+    
+    if (!m_database->initialize()) {
+        qCCritical(logData) << "数据库初始化失败";
+        QMessageBox::critical(this, "数据库错误", "数据库初始化失败，程序可能无法正常工作！");
+        return;
+    }
+    
+    qCInfo(logData) << "数据库初始化成功";
+    
+    // 从数据库加载数据
+    loadDataFromDatabase();
+}
+
+void MainWindow::loadDataFromDatabase()
+{
+    qCInfo(logData) << "从数据库加载数据";
+    
+    // 设置加载数据标志
+    m_isLoadingData = true;
+    
+    // 加载车型信息
+    QList<ModelInfo> models = m_database->loadModelInfos();
+    for (const ModelInfo &model : models) {
+        ModelManager::ModelInfo modelInfo;
+        modelInfo.code = model.code;
+        modelInfo.name = model.name;
+        modelInfo.quantity = model.quantity;
+        modelInfo.color = model.color;
+        
+        m_modelManager->addModel(modelInfo.code, modelInfo.name, modelInfo.quantity, modelInfo.color);
+        addModelTableRow(modelInfo);
+    }
+    
+    // 加载数据记录
+    QList<TrayRecord> records = m_database->loadTrayRecords();
+    for (const TrayRecord &record : records) {
+        DataModel::TrayRecord trayRecord;
+        trayRecord.recordTime = record.recordTime;
+        trayRecord.lineName = record.lineName;
+        trayRecord.position = record.position;
+        trayRecord.trayType = record.trayType;
+        trayRecord.modelType = record.modelType;
+        trayRecord.operation = record.operation;
+        
+        // 只添加到数据模型，不要重复添加到表格
+        m_dataModel->addRecord(trayRecord);
+    }
+    
+    // 加载位置数据
+    loadPositionDataFromDatabase();
+    
+    // 加载TCP配置
+    loadTcpConfigFromDatabase();
+    
+    // 加载生产线配置
+    loadLineConfigFromDatabase();
+    
+    // 重置加载数据标志
+    m_isLoadingData = false;
+    
+    qCInfo(logData) << "数据加载完成";
+}
+
+void MainWindow::saveDataToDatabase()
+{
+    qCInfo(logData) << "保存数据到数据库";
+    
+    // 保存位置数据
+    savePositionDataToDatabase();
+    
+    // 保存TCP配置
+    saveTcpConfigToDatabase();
+    
+    // 保存生产线配置
+    saveLineConfigToDatabase();
+    
+    qCInfo(logData) << "数据保存完成";
+}
+
+void MainWindow::saveTrayRecordToDatabase(const DataModel::TrayRecord &record)
+{
+    TrayRecord dbRecord;
+    dbRecord.recordTime = record.recordTime;
+    dbRecord.lineName = record.lineName;
+    dbRecord.position = record.position;
+    dbRecord.trayType = record.trayType;
+    dbRecord.modelType = record.modelType;
+    dbRecord.operation = record.operation;
+    
+    // 从车型信息中获取车型代码和数量
+    QString modelCode = "";
+    int quantity = 0;
+    QString status = "";
+    
+    for (const auto &model : m_modelManager->getAllModels()) {
+        if (model.name == record.modelType) {
+            modelCode = model.code;
+            quantity = model.quantity;
+            break;
+        }
+    }
+    
+    // 判断状态
+    if (record.operation.contains("送入") || record.operation.contains("投入")) {
+        status = "进入";
+    } else if (record.operation.contains("送出") || record.operation.contains("取出")) {
+        status = "取出";
+    } else {
+        status = record.operation;
+    }
+    
+    dbRecord.modelCode = modelCode;
+    dbRecord.quantity = quantity;
+    dbRecord.status = status;
+    
+    if (m_database->saveTrayRecord(dbRecord)) {
+        qCInfo(logData) << "数据记录已保存到数据库";
+    } else {
+        qCWarning(logData) << "数据记录保存失败";
+    }
+}
+
+void MainWindow::saveModelInfoToDatabase(const ModelManager::ModelInfo &model)
+{
+    ModelInfo dbModel;
+    dbModel.code = model.code;
+    dbModel.name = model.name;
+    dbModel.quantity = model.quantity;
+    dbModel.color = model.color;
+    
+    if (m_database->saveModelInfo(dbModel)) {
+        qCInfo(logData) << "车型信息已保存到数据库";
+    } else {
+        qCWarning(logData) << "车型信息保存失败";
+    }
+}
+
+void MainWindow::savePositionDataToDatabase()
+{
+    qCInfo(logData) << "保存位置数据到数据库";
+    
+    // 清空现有位置数据
+    m_database->clearPositionData();
+    qCInfo(logData) << "已清空数据库中的位置数据";
+    
+    // 获取ED2LineWidget的位置数据
+    QList<PositionData> positionData = ui->ed2LineWidget->getPositionData();
+    qCInfo(logData) << QString("获取到%1个位置数据").arg(positionData.size());
+    
+    // 保存每个位置的数据
+    int savedCount = 0;
+    for (const PositionData &data : positionData) {
+        if (!data.isEmpty) {
+            m_database->savePositionData(data, data.position);
+            qCInfo(logData) << QString("保存位置%1数据 - 车型:%2, 数量:%3").arg(data.position).arg(data.modelType).arg(data.quantity);
+            savedCount++;
+        }
+    }
+    
+    qCInfo(logData) << QString("位置数据保存完成，共保存%1个位置").arg(savedCount);
+}
+
+void MainWindow::loadPositionDataFromDatabase()
+{
+    qCInfo(logData) << "从数据库加载位置数据";
+    
+    QList<PositionData> positions = m_database->loadPositionData();
+    
+    // 输出加载的位置数据详情
+    qCInfo(logData) << QString("从数据库加载了%1个位置数据").arg(positions.size());
+    for (const PositionData &pos : positions) {
+        qCInfo(logData) << QString("位置%1: %2, 数量:%3, 颜色:%4, 空位:%5")
+                        .arg(pos.position).arg(pos.modelType).arg(pos.quantity)
+                        .arg(pos.color).arg(pos.isEmpty ? "是" : "否");
+    }
+    
+    // 恢复位置数据到ED2LineWidget
+    if (!positions.isEmpty()) {
+        ui->ed2LineWidget->setPositionData(positions);
+        qCInfo(logData) << QString("已恢复%1个位置的数据").arg(positions.size());
+        
+        // 输出恢复后的位置状态
+        QList<::PositionData> currentData = ui->ed2LineWidget->getPositionData();
+        qCInfo(logData) << "恢复后的位置状态:";
+        for (int i = 0; i < currentData.size(); ++i) {
+            const ::PositionData &pos = currentData[i];
+            if (!pos.isEmpty) {
+                qCInfo(logData) << QString("位置%1: %2, 数量:%3").arg(i).arg(pos.modelType).arg(pos.quantity);
+            } else {
+                qCInfo(logData) << QString("位置%1: 空").arg(i);
+            }
+        }
+    } else {
+        qCInfo(logData) << "没有找到位置数据";
+    }
+    
+    qCInfo(logData) << "位置数据加载完成";
+}
+
+void MainWindow::saveTcpConfigToDatabase()
+{
+    qCInfo(logData) << "保存TCP配置到数据库";
+    
+    TcpConfig config;
+    config.serverHost = "localhost"; // 从UI获取
+    config.serverPort = 8080; // 从UI获取
+    config.heartbeatInterval = 30000; // 从UI获取
+    config.reconnectInterval = 5000; // 从UI获取
+    config.autoReconnect = true; // 从UI获取
+    config.lastConnected = QDateTime::currentDateTime();
+    
+    if (m_database->saveTcpConfig(config)) {
+        qCInfo(logData) << "TCP配置已保存到数据库";
+    } else {
+        qCWarning(logData) << "TCP配置保存失败";
+    }
+}
+
+void MainWindow::loadTcpConfigFromDatabase()
+{
+    qCInfo(logData) << "从数据库加载TCP配置";
+    
+    TcpConfig config = m_database->loadTcpConfig();
+    
+    // 应用TCP配置到UI
+    if (!config.serverHost.isEmpty()) {
+        ui->lineEdit_server_ip->setText(config.serverHost);
+    }
+    if (config.serverPort > 0) {
+        ui->spinBox_server_port->setValue(config.serverPort);
+    }
+    
+    // 自动连接TCP（如果配置有效）
+    if (!config.serverHost.isEmpty() && config.serverPort > 0) {
+        qCInfo(logData) << "检测到有效TCP配置，尝试自动连接";
+        
+        // 延迟1秒后自动连接，确保UI完全初始化
+        QTimer::singleShot(1000, this, [this, config]() {
+            qCInfo(logData) << QString("自动连接TCP服务器: %1:%2").arg(config.serverHost).arg(config.serverPort);
+            m_tcpClient->connectToServer(config.serverHost, config.serverPort);
+        });
+    } else {
+        qCInfo(logData) << "未找到有效TCP配置，跳过自动连接";
+    }
+    
+    qCInfo(logData) << "TCP配置加载完成";
+}
+
+void MainWindow::saveLineConfigToDatabase()
+{
+    qCInfo(logData) << "保存生产线配置到数据库";
+    
+    LineConfig config;
+    config.currentLine = m_currentLine;
+    config.ed2Name = m_ed2Name;
+    config.ed3Name = m_ed3Name;
+    
+    if (m_database->saveLineConfig(config)) {
+        qCInfo(logData) << "生产线配置已保存到数据库";
+    } else {
+        qCWarning(logData) << "生产线配置保存失败";
+    }
+}
+
+void MainWindow::loadLineConfigFromDatabase()
+{
+    qCInfo(logData) << "从数据库加载生产线配置";
+    
+    LineConfig config = m_database->loadLineConfig();
+    
+    // 应用生产线配置
+    if (!config.currentLine.isEmpty()) {
+        m_currentLine = config.currentLine;
+    }
+    if (!config.ed2Name.isEmpty()) {
+        m_ed2Name = config.ed2Name;
+    }
+    if (!config.ed3Name.isEmpty()) {
+        m_ed3Name = config.ed3Name;
+    }
+    
+    // 更新UI显示
+    updateLineDisplayNames();
+    
+    qCInfo(logData) << "生产线配置加载完成";
 }

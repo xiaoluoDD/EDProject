@@ -18,14 +18,15 @@ public:
         QString code;        // 车型代码
         QString name;        // 车型名称
         int quantity;        // 数量
+        QString color;       // 颜色（十六进制格式，如#FF0000）
         
-        ModelInfo() : quantity(0) {}
-        ModelInfo(const QString &c, const QString &n, int q) 
-            : code(c), name(n), quantity(q) {}
+        ModelInfo() : quantity(0), color("#4ECDC4") {} // 默认颜色
+        ModelInfo(const QString &c, const QString &n, int q, const QString &col = "#4ECDC4") 
+            : code(c), name(n), quantity(q), color(col) {}
     };
 
     // 添加车型
-    bool addModel(const QString &code, const QString &name, int quantity);
+    bool addModel(const QString &code, const QString &name, int quantity, const QString &color = "#4ECDC4");
     
     // 移除车型
     bool removeModel(const QString &code);

@@ -1,4 +1,4 @@
-QT += core widgets network
+QT += core widgets network sql
 
 CONFIG += c++17
 
@@ -13,7 +13,8 @@ SOURCES += \
     ed2linewidget.cpp \
     logger.cpp \
     modelmanager.cpp \
-    tcpclient.cpp
+    tcpclient.cpp \
+    database.cpp
 
 # 头文件
 HEADERS += \
@@ -22,7 +23,8 @@ HEADERS += \
     ed2linewidget.h \
     logger.h \
     modelmanager.h \
-    tcpclient.h
+    tcpclient.h \
+    database.h
 
 # UI文件
 FORMS += \

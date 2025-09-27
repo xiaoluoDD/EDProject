@@ -36,6 +36,8 @@ signals:
     void dataReceived(const QByteArray &data);
     void errorOccurred(const QString &error);
     void heartbeatReceived();
+    void dataParsed(unsigned char status1, unsigned int value1, unsigned int value2,
+                   unsigned char status2, unsigned int value3, unsigned int value4, const QString &timestamp);
 
 private slots:
     void onConnected();
@@ -47,6 +49,8 @@ private slots:
 private:
     void setupHeartbeatTimer();
     void logMessage(const QString &message);
+    void processHexData(const QByteArray &data);
+    void appendToLog(const QString &message, bool isError = false);
 
     QTcpSocket *m_socket;
     QTimer *m_heartbeatTimer;
@@ -54,6 +58,10 @@ private:
     quint16 m_serverPort;
     QDateTime m_lastHeartbeat;
     bool m_isConnected;
+    
+    // 数据解析相关成员变量
+    QDateTime m_lastStatus1Time;
+    QDateTime m_lastStatus2Time;
 };
 
 #endif // TCPCLIENT_H
