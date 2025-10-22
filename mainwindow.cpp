@@ -42,6 +42,12 @@ void MainWindow::setupUI()
     // 设置窗口属性
     setWindowTitle("电泳部品数据记录软件 v1.0");
     
+    // 设置4宫格布局为等大
+    ui->gridLayout_data_tab->setRowStretch(0, 1);  // 第一行拉伸比例1
+    ui->gridLayout_data_tab->setRowStretch(1, 1);    // 第二行拉伸比例1
+    ui->gridLayout_data_tab->setColumnStretch(0, 1); // 第一列拉伸比例1
+    ui->gridLayout_data_tab->setColumnStretch(1, 1); // 第二列拉伸比例1
+    
     // 设置表格列宽
     ui->tableWidget_data->setColumnWidth(0, 150); // 记录时间
     ui->tableWidget_data->setColumnWidth(1, 80);   // 生产线
@@ -52,7 +58,7 @@ void MainWindow::setupUI()
     
     // 设置状态栏
     statusBar()->showMessage("就绪");
-    
+
     // 添加TCP连接状态标签到状态栏
     QLabel *tcpStatusLabel = new QLabel("TCP连接: 未连接");
     tcpStatusLabel->setObjectName("tcpStatusLabel");

@@ -40,13 +40,14 @@ private:
     void setupUI();
     void moveDataLeft();
     void moveDataRight();
+    void moveDataForward();  // U型布局的数据移动方法
     void updateLabelDisplay(QLabel *label, const QString &modelType, int quantity, const QString &color = "#4ECDC4");
     QString getDisplayText(const QString &modelType, int quantity) const;
     
     // UI组件
     QHBoxLayout *m_mainLayout;
     QLabel *m_exitLabel;        // 出口标签
-    QLabel *m_positionLabels[10]; // 10个位置标签
+    QLabel *m_positionLabels[30]; // 30个位置标签
     QLabel *m_entryLabel;       // 入口标签
     
     // 数据结构
@@ -61,7 +62,7 @@ private:
             : modelType(model), quantity(qty), color(col), isEmpty(false) {}
     };
     
-    PositionData m_positionData[10];
+    PositionData m_positionData[30];
 };
 
 #endif // ED2LINEWIDGET_H
