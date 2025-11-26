@@ -30,7 +30,7 @@ void ED2LineWidget::setupUI()
     bottomRowLayout->setSpacing(2);  // 减小间距以适应更多标签
     
     // 创建出口标签（左上角）
-    m_exitLabel = new QLabel("ED2\n出口", this);
+    m_exitLabel = new QLabel("ED生产线\n出口", this);
     m_exitLabel->setFixedSize(80, 80);  // 减小尺寸
     m_exitLabel->setStyleSheet("QLabel { background-color: #ff6b6b; color: white; border: 2px solid #333; border-radius: 5px; font-weight: bold; font-size: 10px; }");
     m_exitLabel->setAlignment(Qt::AlignCenter);
@@ -50,7 +50,7 @@ void ED2LineWidget::setupUI()
     topRowLayout->addStretch();
     
     // 创建入口标签（下排最左边）
-    m_entryLabel = new QLabel("ED2\n入口", this);
+    m_entryLabel = new QLabel("ED生产线\n入口", this);
     m_entryLabel->setFixedSize(80, 80);  // 减小尺寸
     m_entryLabel->setStyleSheet("QLabel { background-color: #4ecdc4; color: white; border: 2px solid #333; border-radius: 5px; font-weight: bold; font-size: 10px; }");
     m_entryLabel->setAlignment(Qt::AlignCenter);
@@ -94,14 +94,14 @@ void ED2LineWidget::addDataAtEntry(const QString &modelType, int quantity, const
         removeDataAtExit();
     }
     
-    // U型布局的数据流动：入口(0) → 下排(15-29) → 上排(14-0) → 出口(0)
-    // 数据流动路径：0→15→16→17→18→19→20→21→22→23→24→25→26→27→28→29→14→13→12→11→10→9→8→7→6→5→4→3→2→1→0
-    // 将所有数据向前移动一格
+    // U型布局的数据流动：入口(29) → 28→27→...→15 → 14→13→...→1 → 出口(0)
+    // 入口在下排最左边（位置29），出口在上排最左边（位置0）
+    // 将所有数据向前移动一格（从位置29向位置0移动）
     moveDataForward();
     
-    // 在入口位置（位置0）添加新数据
-    m_positionData[0] = PositionData(modelType, quantity, color);
-    updateLabelDisplay(m_positionLabels[0], modelType, quantity, color);
+    // 在入口位置（位置29，下排最左边）添加新数据
+    m_positionData[29] = PositionData(modelType, quantity, color);
+    updateLabelDisplay(m_positionLabels[29], modelType, quantity, color);
     
     qCInfo(logED2) << QString("数据已添加到ED2线入口位置");
     
@@ -203,13 +203,13 @@ void ED2LineWidget::moveDataRight()
 
 void ED2LineWidget::moveDataForward()
 {
-    // U型布局的数据流动：入口(0) → 下排(15-29) → 上排(14-0) → 出口(0)
-    // 数据流动路径：0→15→16→17→18→19→20→21→22→23→24→25→26→27→28→29→14→13→12→11→10→9→8→7→6→5→4→3→2→1→0
-    // 注意：入口和出口都在位置0，但入口是下排最左边，出口是上排最左边
+    // U型布局的数据流动：入口(29) → 28→27→...→15 → 14→13→...→1 → 出口(0)
+    // 入口在下排最左边（位置29），出口在上排最左边（位置0）
+    // 数据从入口向出口移动：29→28→27→...→15→14→13→...→1→0
     
-    // 从出口位置开始向前移动数据
-    for (int i = 29; i > 0; --i) {
-        m_positionData[i] = m_positionData[i - 1];
+    // 从出口位置（位置0）开始，向前移动数据（从位置1到位置29）
+    for (int i = 0; i < 29; ++i) {
+        m_positionData[i] = m_positionData[i + 1];
         if (!m_positionData[i].isEmpty) {
             updateLabelDisplay(m_positionLabels[i], m_positionData[i].modelType, m_positionData[i].quantity, m_positionData[i].color);
         } else {
@@ -218,10 +218,10 @@ void ED2LineWidget::moveDataForward()
         }
     }
     
-    // 清空入口位置（位置0）
-    m_positionData[0].isEmpty = true;
-    m_positionLabels[0]->setText("");
-    m_positionLabels[0]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
+    // 清空入口位置（位置29），为新数据做准备
+    m_positionData[29].isEmpty = true;
+    m_positionLabels[29]->setText("");
+    m_positionLabels[29]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
 }
 
 void ED2LineWidget::updateLabelDisplay(QLabel *label, const QString &modelType, int quantity, const QString &color)
@@ -242,16 +242,12 @@ QString ED2LineWidget::getDisplayText(const QString &modelType, int quantity) co
     return modelType;  // 只显示车型名称，不显示数量
 }
 
-void ED2LineWidget::updateLineLabels(const QString &currentLine, const QString &ed2Name, const QString &ed3Name)
+void ED2LineWidget::updateLineLabels(const QString &lineName)
 {
-    // 更新入口和出口标签
-    if (currentLine == "ED2") {
-        m_entryLabel->setText(QString("%1\n入口").arg(ed2Name));
-        m_exitLabel->setText(QString("%1\n出口").arg(ed2Name));
-    } else if (currentLine == "ED3") {
-        m_entryLabel->setText(QString("%1\n入口").arg(ed3Name));
-        m_exitLabel->setText(QString("%1\n出口").arg(ed3Name));
-    }
+    // 更新入口和出口标签，统一使用一个生产线名称
+    QString displayName = lineName.isEmpty() ? "ED生产线" : lineName;
+    m_entryLabel->setText(QString("%1\n入口").arg(displayName));
+    m_exitLabel->setText(QString("%1\n出口").arg(displayName));
     
-    qCInfo(logED2) << QString("生产线标签已更新 - 当前:%1, ED2:%2, ED3:%3").arg(currentLine).arg(ed2Name).arg(ed3Name);
+    qCInfo(logED2) << QString("生产线标签已更新 - 生产线名称:%1").arg(displayName);
 }

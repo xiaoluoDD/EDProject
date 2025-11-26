@@ -34,7 +34,7 @@
         <item row="0" column="0">
          <widget class="QGroupBox" name="groupBox_ed2_visual">
           <property name="title">
-           <string>ED3线可视化</string>
+           <string>ED2产线可视化</string>
           </property>
           <property name="minimumSize">
            <size>
@@ -62,10 +62,10 @@
           </layout>
          </widget>
         </item>
-        <item row="1" column="0">
+        <item row="0" column="1">
          <widget class="QGroupBox" name="groupBox_data_table">
           <property name="title">
-           <string>数据记录</string>
+           <string>ED2数据记录</string>
           </property>
           <property name="minimumSize">
            <size>
@@ -118,10 +118,10 @@
           </layout>
          </widget>
         </item>
-        <item row="0" column="1">
-         <widget class="QGroupBox" name="groupBox_reserved_top_right">
+        <item row="1" column="0">
+         <widget class="QGroupBox" name="groupBox_ed3_visual">
           <property name="title">
-           <string>预留区域1</string>
+           <string>ED3产线可视化</string>
           </property>
           <property name="minimumSize">
            <size>
@@ -129,17 +129,20 @@
             <height>0</height>
            </size>
           </property>
-          <layout class="QVBoxLayout" name="verticalLayout_reserved_top_right">
+          <layout class="QVBoxLayout" name="verticalLayout_ed3">
            <item>
-            <widget class="QLabel" name="label_reserved_top_right">
-             <property name="text">
-              <string>此区域预留用于未来功能扩展</string>
+            <widget class="ED2LineWidget" name="ed3LineWidget" native="true">
+             <property name="minimumSize">
+              <size>
+               <width>0</width>
+               <height>200</height>
+              </size>
              </property>
-             <property name="alignment">
-              <set>Qt::AlignCenter</set>
-             </property>
-             <property name="styleSheet">
-              <string notr="true">QLabel { color: #999; font-style: italic; }</string>
+             <property name="maximumSize">
+              <size>
+               <width>16777215</width>
+               <height>250</height>
+              </size>
              </property>
             </widget>
            </item>
@@ -147,9 +150,9 @@
          </widget>
         </item>
         <item row="1" column="1">
-         <widget class="QGroupBox" name="groupBox_reserved_bottom_right">
+         <widget class="QGroupBox" name="groupBox_ed3_data_table">
           <property name="title">
-           <string>预留区域2</string>
+           <string>ED3数据记录</string>
           </property>
           <property name="minimumSize">
            <size>
@@ -157,18 +160,46 @@
             <height>0</height>
            </size>
           </property>
-          <layout class="QVBoxLayout" name="verticalLayout_reserved_bottom_right">
+          <layout class="QVBoxLayout" name="verticalLayout_ed3_table">
            <item>
-            <widget class="QLabel" name="label_reserved_bottom_right">
-             <property name="text">
-              <string>此区域预留用于未来功能扩展</string>
+            <widget class="QTableWidget" name="tableWidget_ed3_data">
+             <property name="alternatingRowColors">
+              <bool>true</bool>
              </property>
-             <property name="alignment">
-              <set>Qt::AlignCenter</set>
+             <property name="selectionBehavior">
+              <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
              </property>
-             <property name="styleSheet">
-              <string notr="true">QLabel { color: #999; font-style: italic; }</string>
+             <property name="sortingEnabled">
+              <bool>true</bool>
              </property>
+             <attribute name="horizontalHeaderStretchLastSection">
+              <bool>true</bool>
+             </attribute>
+             <column>
+              <property name="text">
+               <string>记录时间</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>车型代码</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>车型名称</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>数量</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>状态</string>
+              </property>
+             </column>
             </widget>
            </item>
           </layout>
@@ -463,111 +494,6 @@
               <widget class="QPushButton" name="pushButton_save_tcp_config">
                <property name="text">
                 <string>保存TCP配置</string>
-               </property>
-              </widget>
-             </item>
-            </layout>
-           </item>
-          </layout>
-         </widget>
-        </item>
-        <item>
-         <widget class="QGroupBox" name="groupBox_line_settings">
-          <property name="title">
-           <string>生产线配置</string>
-          </property>
-          <layout class="QVBoxLayout" name="verticalLayout_line">
-           <item>
-            <layout class="QHBoxLayout" name="horizontalLayout_line_config">
-             <item>
-              <widget class="QLabel" name="label_current_line">
-               <property name="text">
-                <string>当前生产线:</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QComboBox" name="comboBox_current_line">
-               <item>
-                <property name="text">
-                 <string>ED2</string>
-                </property>
-               </item>
-               <item>
-                <property name="text">
-                 <string>ED3</string>
-                </property>
-               </item>
-              </widget>
-             </item>
-             <item>
-              <spacer name="horizontalSpacer_line">
-               <property name="orientation">
-                <enum>Qt::Orientation::Horizontal</enum>
-               </property>
-               <property name="sizeHint" stdset="0">
-                <size>
-                 <width>40</width>
-                 <height>20</height>
-                </size>
-               </property>
-              </spacer>
-             </item>
-             <item>
-              <widget class="QPushButton" name="pushButton_apply_line">
-               <property name="text">
-                <string>应用配置</string>
-               </property>
-              </widget>
-             </item>
-            </layout>
-           </item>
-           <item>
-            <layout class="QHBoxLayout" name="horizontalLayout_line_names">
-             <item>
-              <widget class="QLabel" name="label_ed2_name">
-               <property name="text">
-                <string>ED2线名称:</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLineEdit" name="lineEdit_ed2_name">
-               <property name="text">
-                <string>ED2生产线</string>
-               </property>
-               <property name="placeholderText">
-                <string>ED2生产线</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <spacer name="horizontalSpacer_names">
-               <property name="orientation">
-                <enum>Qt::Orientation::Horizontal</enum>
-               </property>
-               <property name="sizeHint" stdset="0">
-                <size>
-                 <width>20</width>
-                 <height>20</height>
-                </size>
-               </property>
-              </spacer>
-             </item>
-             <item>
-              <widget class="QLabel" name="label_ed3_name">
-               <property name="text">
-                <string>ED3线名称:</string>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <widget class="QLineEdit" name="lineEdit_ed3_name">
-               <property name="text">
-                <string>ED3生产线</string>
-               </property>
-               <property name="placeholderText">
-                <string>ED3生产线</string>
                </property>
               </widget>
              </item>

@@ -6,13 +6,12 @@ MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
     , ui(new Ui::MainWindow)
     , m_dataModel(new DataModel(this))
+    , m_dataModelED3(new DataModel(this))
     , m_modelManager(new ModelManager(this))
     , m_tcpClient(new TcpClient(this))
     , m_database(new Database(this))
-    , m_currentLine("ED2")
-    , m_ed2Name("ED2生产线")
-    , m_ed3Name("ED3生产线")
     , m_totalRecords(0)
+    , m_totalRecordsED3(0)
     , m_selectedColor("#4ECDC4")
     , m_isLoadingData(false)
 {
@@ -40,7 +39,15 @@ MainWindow::~MainWindow()
 void MainWindow::setupUI()
 {
     // 设置窗口属性
-    setWindowTitle("电泳部品数据记录软件 v1.0");
+    setWindowTitle("电泳部品数据记录软件");
+    
+    // 更新ED2可视化界面标题和标签
+    ui->groupBox_ed2_visual->setTitle("ED2产线可视化");
+    ui->ed2LineWidget->updateLineLabels("ED2生产线");
+    
+    // 更新ED3可视化界面标题和标签
+    ui->groupBox_ed3_visual->setTitle("ED3产线可视化");
+    ui->ed3LineWidget->updateLineLabels("ED3生产线");
     
     // 设置4宫格布局为等大
     ui->gridLayout_data_tab->setRowStretch(0, 1);  // 第一行拉伸比例1
@@ -48,13 +55,19 @@ void MainWindow::setupUI()
     ui->gridLayout_data_tab->setColumnStretch(0, 1); // 第一列拉伸比例1
     ui->gridLayout_data_tab->setColumnStretch(1, 1); // 第二列拉伸比例1
     
-    // 设置表格列宽
+    // 设置ED2表格列宽
     ui->tableWidget_data->setColumnWidth(0, 150); // 记录时间
-    ui->tableWidget_data->setColumnWidth(1, 80);   // 生产线
-    ui->tableWidget_data->setColumnWidth(2, 60);   // 位置
-    ui->tableWidget_data->setColumnWidth(3, 80);   // 托盘类型
-    ui->tableWidget_data->setColumnWidth(4, 100);  // 车型
-    ui->tableWidget_data->setColumnWidth(5, 80);   // 操作
+    ui->tableWidget_data->setColumnWidth(1, 80);   // 车型代码
+    ui->tableWidget_data->setColumnWidth(2, 100);  // 车型名称
+    ui->tableWidget_data->setColumnWidth(3, 60);   // 数量
+    ui->tableWidget_data->setColumnWidth(4, 80);   // 状态
+    
+    // 设置ED3表格列宽（与ED2相同）
+    ui->tableWidget_ed3_data->setColumnWidth(0, 150); // 记录时间
+    ui->tableWidget_ed3_data->setColumnWidth(1, 80);   // 车型代码
+    ui->tableWidget_ed3_data->setColumnWidth(2, 100);  // 车型名称
+    ui->tableWidget_ed3_data->setColumnWidth(3, 60);   // 数量
+    ui->tableWidget_ed3_data->setColumnWidth(4, 80);   // 状态
     
     // 设置状态栏
     statusBar()->showMessage("就绪");
@@ -78,13 +91,21 @@ void MainWindow::setupConnections()
     connect(ui->action_export, &QAction::triggered, this, &MainWindow::onExportData);
     connect(ui->action_exit, &QAction::triggered, this, &MainWindow::onExit);
     
-    // 数据模型连接
+    // ED2数据模型连接
     connect(m_dataModel, &DataModel::recordAdded, this, &MainWindow::onRecordAdded);
     connect(m_dataModel, &DataModel::recordsCleared, this, &MainWindow::onRecordsCleared);
     connect(m_dataModel, &DataModel::recordCountChanged, this, &MainWindow::onRecordCountChanged);
     
+    // ED3数据模型连接
+    connect(m_dataModelED3, &DataModel::recordAdded, this, &MainWindow::onED3RecordAdded);
+    connect(m_dataModelED3, &DataModel::recordsCleared, this, &MainWindow::onED3RecordsCleared);
+    connect(m_dataModelED3, &DataModel::recordCountChanged, this, &MainWindow::onED3RecordCountChanged);
+    
     // ED2线可视化连接
     connect(ui->ed2LineWidget, &ED2LineWidget::dataExited, this, &MainWindow::onED2DataExited);
+    
+    // ED3线可视化连接
+    connect(ui->ed3LineWidget, &ED2LineWidget::dataExited, this, &MainWindow::onED3DataExited);
     
     // 车型管理连接
     connect(ui->pushButton_add_model, &QPushButton::clicked, this, &MainWindow::onAddModel);
@@ -103,7 +124,6 @@ void MainWindow::setupConnections()
     connect(ui->pushButton_connect, &QPushButton::clicked, this, &MainWindow::onConnectToServer);
     connect(ui->pushButton_disconnect, &QPushButton::clicked, this, &MainWindow::onDisconnectFromServer);
     connect(ui->pushButton_save_tcp_config, &QPushButton::clicked, this, &MainWindow::onSaveTcpConfig);
-    connect(ui->pushButton_apply_line, &QPushButton::clicked, this, &MainWindow::onApplyLineConfig);
     connect(m_tcpClient, &TcpClient::connected, this, &MainWindow::onTcpConnected);
     connect(m_tcpClient, &TcpClient::disconnected, this, &MainWindow::onTcpDisconnected);
     connect(m_tcpClient, &TcpClient::dataReceived, this, &MainWindow::onTcpDataReceived);
@@ -119,10 +139,20 @@ void MainWindow::setupTable()
     ui->tableWidget_data->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tableWidget_data->setSortingEnabled(true);
     
-    // 设置数据记录表头
+    // 设置ED2数据记录表头
     QStringList headers;
     headers << "记录时间" << "车型代码" << "车型名称" << "数量" << "状态";
     ui->tableWidget_data->setHorizontalHeaderLabels(headers);
+    
+    // 设置ED3数据记录表格属性
+    ui->tableWidget_ed3_data->setAlternatingRowColors(true);
+    ui->tableWidget_ed3_data->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tableWidget_ed3_data->setSortingEnabled(true);
+    
+    // 设置ED3数据记录表头
+    QStringList ed3Headers;
+    ed3Headers << "记录时间" << "车型代码" << "车型名称" << "数量" << "状态";
+    ui->tableWidget_ed3_data->setHorizontalHeaderLabels(ed3Headers);
     
     // 设置车型管理表格属性
     ui->tableWidget_models->setAlternatingRowColors(true);
@@ -136,10 +166,6 @@ void MainWindow::setupTable()
     
     // 初始化车型下拉框
     updateModelComboBox();
-    
-    // 加载生产线配置
-    loadLineConfig();
-    updateLineDisplayNames();
 }
 
 void MainWindow::onAddRecord()
@@ -158,7 +184,9 @@ void MainWindow::onClearTable()
     if (ret == QMessageBox::Yes) {
         qCInfo(logData) << "用户确认清空，开始清空数据";
         m_dataModel->clearRecords();
+        m_dataModelED3->clearRecords();
         ui->ed2LineWidget->clearAllData();
+        ui->ed3LineWidget->clearAllData();
         statusBar()->showMessage("已清空所有记录");
         qCInfo(logData) << "数据清空完成";
     } else {
@@ -211,22 +239,82 @@ void MainWindow::onRecordCountChanged(int count)
     updateStatus();
 }
 
-void MainWindow::onED2DataExited(const QString &modelType, const QString &quantity)
+// ED3数据相关槽函数
+void MainWindow::onED3RecordAdded(const DataModel::TrayRecord &record)
 {
-    qCInfo(logED2) << QString("ED2线数据退出 - 车型:%1, 数量:%2").arg(modelType).arg(quantity);
+    addED3TableRow(record);
+    updateStatus();
+    
+    // 只有在非加载数据时才保存到数据库
+    if (!m_isLoadingData) {
+        saveTrayRecordToDatabase(record);
+    }
+}
+
+void MainWindow::onED3RecordsCleared()
+{
+    ui->tableWidget_ed3_data->setRowCount(0);
+    updateStatus();
+}
+
+void MainWindow::onED3RecordCountChanged(int count)
+{
+    m_totalRecordsED3 = count;
+    updateStatus();
+}
+
+void MainWindow::onED3DataExited(const QString &modelType, const QString &quantity)
+{
+    qCInfo(logED2) << QString("ED3线数据退出 - 车型:%1, 数量:%2").arg(modelType).arg(quantity);
     
     // 创建取出记录
     DataModel::TrayRecord exitRecord;
     exitRecord.recordTime = QDateTime::currentDateTime();
-    exitRecord.lineName = m_currentLine;
+    exitRecord.lineName = "ED3生产线";
     exitRecord.position = "出口";
     exitRecord.trayType = "满托盘";
     exitRecord.modelType = modelType;
     exitRecord.operation = "物品取出";
     
-    // 添加到数据模型
+    // 添加到ED3数据模型
+    m_dataModelED3->addRecord(exitRecord);
+    qCInfo(logData) << QString("已添加ED3取出记录 - 车型: %1").arg(modelType);
+    
+    // 输出取出后的状态
+    QList<::PositionData> afterData = ui->ed3LineWidget->getPositionData();
+    qCInfo(logData) << "ED3取出后的位置状态:";
+    for (int i = 0; i < afterData.size(); ++i) {
+        const ::PositionData &pos = afterData[i];
+        if (!pos.isEmpty) {
+            qCInfo(logData) << QString("位置%1: %2, 数量:%3").arg(i).arg(pos.modelType).arg(pos.quantity);
+        } else {
+            qCInfo(logData) << QString("位置%1: 空").arg(i);
+        }
+    }
+    
+    // 保存ED3位置数据到数据库
+    saveED3PositionDataToDatabase();
+    
+    // 更新状态栏
+    statusBar()->showMessage(QString("ED3线物品取出: %1 - 数量: %2").arg(modelType).arg(quantity));
+}
+
+void MainWindow::onED2DataExited(const QString &modelType, const QString &quantity)
+{
+    qCInfo(logED2) << QString("ED2线数据退出 - 车型:%1, 数量:%2").arg(modelType).arg(quantity);
+    
+    // 创建ED2取出记录
+    DataModel::TrayRecord exitRecord;
+    exitRecord.recordTime = QDateTime::currentDateTime();
+    exitRecord.lineName = "ED2生产线";
+    exitRecord.position = "出口";
+    exitRecord.trayType = "满托盘";
+    exitRecord.modelType = modelType;
+    exitRecord.operation = "物品取出";
+    
+    // 添加到ED2数据模型
     m_dataModel->addRecord(exitRecord);
-    qCInfo(logData) << QString("已添加取出记录 - 车型: %1").arg(modelType);
+    qCInfo(logData) << QString("已添加ED2取出记录 - 车型: %1").arg(modelType);
     
     // 输出取出后的状态
     QList<::PositionData> afterData = ui->ed2LineWidget->getPositionData();
@@ -291,6 +379,50 @@ void MainWindow::addTableRow(const DataModel::TrayRecord &record)
     ui->tableWidget_data->setItem(row, 4, new QTableWidgetItem(status));
 }
 
+void MainWindow::addED3TableRow(const DataModel::TrayRecord &record)
+{
+    int row = ui->tableWidget_ed3_data->rowCount();
+    ui->tableWidget_ed3_data->insertRow(row);
+    
+    // 记录时间
+    ui->tableWidget_ed3_data->setItem(row, 0, new QTableWidgetItem(record.recordTime.toString("yyyy-MM-dd hh:mm:ss")));
+    
+    // 车型代码 - 从车型名称中提取代码（需要从ModelManager获取）
+    QString modelCode = "";
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    for (const auto &model : models) {
+        if (model.name == record.modelType) {
+            modelCode = model.code;
+            break;
+        }
+    }
+    ui->tableWidget_ed3_data->setItem(row, 1, new QTableWidgetItem(modelCode));
+    
+    // 车型名称
+    ui->tableWidget_ed3_data->setItem(row, 2, new QTableWidgetItem(record.modelType));
+    
+    // 数量 - 从车型信息中获取
+    int quantity = 0;
+    for (const auto &model : models) {
+        if (model.name == record.modelType) {
+            quantity = model.quantity;
+            break;
+        }
+    }
+    ui->tableWidget_ed3_data->setItem(row, 3, new QTableWidgetItem(QString::number(quantity)));
+    
+    // 状态 - 根据操作类型显示
+    QString status = "";
+    if (record.operation.contains("送入") || record.operation.contains("投入")) {
+        status = "进入";
+    } else if (record.operation.contains("送出") || record.operation.contains("取出")) {
+        status = "取出";
+    } else {
+        status = record.operation;
+    }
+    ui->tableWidget_ed3_data->setItem(row, 4, new QTableWidgetItem(status));
+}
+
 QString MainWindow::getOperationText(const QString &position, const QString &trayType) const
 {
     if (position == "入口") {
@@ -336,8 +468,8 @@ void MainWindow::exportToCSV(const QString &filename)
 
 void MainWindow::updateStatus()
 {
-    // 状态栏显示记录总数
-    statusBar()->showMessage(QString("记录总数: %1").arg(m_totalRecords));
+    // 状态栏显示ED2和ED3记录总数
+    statusBar()->showMessage(QString("ED2记录: %1 | ED3记录: %2").arg(m_totalRecords).arg(m_totalRecordsED3));
 }
 
 void MainWindow::updateModelComboBox()
@@ -626,36 +758,6 @@ void MainWindow::onTcpHeartbeatReceived()
     updateConnectionStatus();
 }
 
-void MainWindow::onApplyLineConfig()
-{
-    qCInfo(logData) << "应用生产线配置";
-    
-    // 获取当前选择的生产线
-    m_currentLine = ui->comboBox_current_line->currentText();
-    
-    // 获取ED2和ED3配置
-    m_ed2Name = ui->lineEdit_ed2_name->text().trimmed();
-    m_ed3Name = ui->lineEdit_ed3_name->text().trimmed();
-    
-    // 验证配置
-    if (m_ed2Name.isEmpty() || m_ed3Name.isEmpty()) {
-        QMessageBox::warning(this, "警告", "生产线名称不能为空！");
-        return;
-    }
-    
-    // 保存配置
-    saveLineConfig();
-    
-    // 保存到数据库
-    saveLineConfigToDatabase();
-    
-    // 更新界面显示
-    updateLineDisplayNames();
-    
-    QMessageBox::information(this, "成功", QString("生产线配置已应用！\n当前生产线: %1").arg(m_currentLine));
-    qCInfo(logData) << QString("生产线配置已应用 - 当前:%1, ED2:%2, ED3:%3").arg(m_currentLine).arg(m_ed2Name).arg(m_ed3Name);
-}
-
 void MainWindow::updateConnectionStatus()
 {
     // 更新TCP连接状态标签
@@ -687,37 +789,6 @@ void MainWindow::updateConnectionStatus()
             ui->label_last_heartbeat->setText("最后心跳: 无");
         }
     }
-}
-
-void MainWindow::updateLineDisplayNames()
-{
-    // 更新窗口标题
-    QString windowTitle = QString("电泳部品数据记录软件 - %1").arg(m_currentLine);
-    setWindowTitle(windowTitle);
-    
-    // 更新ED2线可视化标题
-    ui->groupBox_ed2_visual->setTitle(QString("%1可视化").arg(m_currentLine));
-    
-    // 更新ED2LineWidget的标签
-    ui->ed2LineWidget->updateLineLabels(m_currentLine, m_ed2Name, m_ed3Name);
-    
-    qCInfo(logData) << QString("界面显示名称已更新 - 当前生产线:%1").arg(m_currentLine);
-}
-
-void MainWindow::loadLineConfig()
-{
-    // 从配置文件加载设置（这里使用默认值，实际项目中可以保存到文件）
-    ui->comboBox_current_line->setCurrentText(m_currentLine);
-    ui->lineEdit_ed2_name->setText(m_ed2Name);
-    ui->lineEdit_ed3_name->setText(m_ed3Name);
-    
-    qCInfo(logData) << "生产线配置已加载";
-}
-
-void MainWindow::saveLineConfig()
-{
-    // 这里可以保存到配置文件，目前只保存到内存
-    qCInfo(logData) << "生产线配置已保存";
 }
 
 void MainWindow::sendRecordToServer(const DataModel::TrayRecord &record)
@@ -761,8 +832,11 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
     if (status2 == 0x01) {
         qCInfo(logData) << "检测到出口操作，取出最靠近出口的物品";
         
-        // 从可视化界面取出最靠近出口的物品
-        if (ui->ed2LineWidget->removeDataAtExit()) {
+        // 从ED2和ED3可视化界面取出最靠近出口的物品
+        bool ed2Removed = ui->ed2LineWidget->removeDataAtExit();
+        bool ed3Removed = ui->ed3LineWidget->removeDataAtExit();
+        
+        if (ed2Removed || ed3Removed) {
             qCInfo(logData) << "物品已从出口取出";
         } else {
             qCWarning(logData) << "没有物品可以取出";
@@ -801,28 +875,40 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
                 // 车型已绑定，获取车型信息
                 ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCode);
                 
-                // 创建记录
+                // 创建ED2记录
                 DataModel::TrayRecord record1;
                 record1.recordTime = QDateTime::fromString(timestamp, "yyyy-MM-dd hh:mm:ss");
-                record1.lineName = m_currentLine;
+                record1.lineName = "ED2生产线";
                 record1.position = position1;
                 record1.trayType = trayType1;
-                record1.modelType = modelInfo.name; // 使用车型名称
+                record1.modelType = modelInfo.name;
                 record1.operation = statusDesc1;
                 
-                // 添加到数据模型
+                // 创建ED3记录
+                DataModel::TrayRecord record1ED3;
+                record1ED3.recordTime = QDateTime::fromString(timestamp, "yyyy-MM-dd hh:mm:ss");
+                record1ED3.lineName = "ED3生产线";
+                record1ED3.position = position1;
+                record1ED3.trayType = trayType1;
+                record1ED3.modelType = modelInfo.name;
+                record1ED3.operation = statusDesc1;
+                
+                // 同时添加到ED2和ED3数据模型
                 m_dataModel->addRecord(record1);
+                m_dataModelED3->addRecord(record1ED3);
                 
-                qCInfo(logData) << QString("已添加满托盘记录 - 车型: %1, 操作: %2").arg(modelInfo.name).arg(statusDesc1);
+                qCInfo(logData) << QString("已添加满托盘记录 - ED2和ED3 - 车型: %1, 操作: %2").arg(modelInfo.name).arg(statusDesc1);
                 
-                // 如果是当前生产线入口数据，更新可视化界面
+                // 如果是入口数据，同时更新ED2和ED3可视化界面
                 if (position1 == "入口") {
                     ui->ed2LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
-                    qCInfo(logED2) << QString("可视化界面已更新 - 车型:%1, 数量:%2, 颜色:%3")
+                    ui->ed3LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
+                    qCInfo(logED2) << QString("ED2和ED3可视化界面已更新 - 车型:%1, 数量:%2, 颜色:%3")
                                    .arg(modelInfo.name).arg(modelInfo.quantity).arg(modelInfo.color);
                     
                     // 保存位置数据到数据库
                     savePositionDataToDatabase();
+                    saveED3PositionDataToDatabase();
                 }
             } else {
                 // 车型未绑定，弹窗提示
@@ -862,28 +948,40 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
                 // 车型已绑定，获取车型信息
                 ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCode);
                 
-                // 创建记录
+                // 创建ED2记录
                 DataModel::TrayRecord record3;
                 record3.recordTime = QDateTime::fromString(timestamp, "yyyy-MM-dd hh:mm:ss");
-                record3.lineName = m_currentLine;
+                record3.lineName = "ED2生产线";
                 record3.position = position2;
                 record3.trayType = trayType2;
-                record3.modelType = modelInfo.name; // 使用车型名称
+                record3.modelType = modelInfo.name;
                 record3.operation = statusDesc2;
                 
-                // 添加到数据模型
+                // 创建ED3记录
+                DataModel::TrayRecord record3ED3;
+                record3ED3.recordTime = QDateTime::fromString(timestamp, "yyyy-MM-dd hh:mm:ss");
+                record3ED3.lineName = "ED3生产线";
+                record3ED3.position = position2;
+                record3ED3.trayType = trayType2;
+                record3ED3.modelType = modelInfo.name;
+                record3ED3.operation = statusDesc2;
+                
+                // 同时添加到ED2和ED3数据模型
                 m_dataModel->addRecord(record3);
+                m_dataModelED3->addRecord(record3ED3);
                 
-                qCInfo(logData) << QString("已添加空托盘记录 - 车型: %1, 操作: %2").arg(modelInfo.name).arg(statusDesc2);
+                qCInfo(logData) << QString("已添加空托盘记录 - ED2和ED3 - 车型: %1, 操作: %2").arg(modelInfo.name).arg(statusDesc2);
                 
-                // 如果是当前生产线入口数据，更新可视化界面
+                // 如果是入口数据，同时更新ED2和ED3可视化界面
                 if (position2 == "入口") {
                     ui->ed2LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
-                    qCInfo(logED2) << QString("可视化界面已更新 - 车型:%1, 数量:%2, 颜色:%3")
+                    ui->ed3LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
+                    qCInfo(logED2) << QString("ED2和ED3可视化界面已更新 - 车型:%1, 数量:%2, 颜色:%3")
                                    .arg(modelInfo.name).arg(modelInfo.quantity).arg(modelInfo.color);
                     
                     // 保存位置数据到数据库
                     savePositionDataToDatabase();
+                    saveED3PositionDataToDatabase();
                 }
             } else {
                 // 车型未绑定，弹窗提示
@@ -935,9 +1033,10 @@ void MainWindow::loadDataFromDatabase()
         addModelTableRow(modelInfo);
     }
     
-    // 加载数据记录
-    QList<TrayRecord> records = m_database->loadTrayRecords();
-    for (const TrayRecord &record : records) {
+    // 加载数据记录，分别从ED2和ED3的表加载
+    // 加载ED2数据记录
+    QList<TrayRecord> ed2Records = m_database->loadTrayRecords("ED2");
+    for (const TrayRecord &record : ed2Records) {
         DataModel::TrayRecord trayRecord;
         trayRecord.recordTime = record.recordTime;
         trayRecord.lineName = record.lineName;
@@ -946,18 +1045,29 @@ void MainWindow::loadDataFromDatabase()
         trayRecord.modelType = record.modelType;
         trayRecord.operation = record.operation;
         
-        // 只添加到数据模型，不要重复添加到表格
         m_dataModel->addRecord(trayRecord);
+    }
+    
+    // 加载ED3数据记录
+    QList<TrayRecord> ed3Records = m_database->loadTrayRecords("ED3");
+    for (const TrayRecord &record : ed3Records) {
+        DataModel::TrayRecord trayRecord;
+        trayRecord.recordTime = record.recordTime;
+        trayRecord.lineName = record.lineName;
+        trayRecord.position = record.position;
+        trayRecord.trayType = record.trayType;
+        trayRecord.modelType = record.modelType;
+        trayRecord.operation = record.operation;
+        
+        m_dataModelED3->addRecord(trayRecord);
     }
     
     // 加载位置数据
     loadPositionDataFromDatabase();
+    loadED3PositionDataFromDatabase();
     
     // 加载TCP配置
     loadTcpConfigFromDatabase();
-    
-    // 加载生产线配置
-    loadLineConfigFromDatabase();
     
     // 重置加载数据标志
     m_isLoadingData = false;
@@ -971,12 +1081,10 @@ void MainWindow::saveDataToDatabase()
     
     // 保存位置数据
     savePositionDataToDatabase();
+    saveED3PositionDataToDatabase();
     
     // 保存TCP配置
     saveTcpConfigToDatabase();
-    
-    // 保存生产线配置
-    saveLineConfigToDatabase();
     
     qCInfo(logData) << "数据保存完成";
 }
@@ -1017,10 +1125,16 @@ void MainWindow::saveTrayRecordToDatabase(const DataModel::TrayRecord &record)
     dbRecord.quantity = quantity;
     dbRecord.status = status;
     
-    if (m_database->saveTrayRecord(dbRecord)) {
-        qCInfo(logData) << "数据记录已保存到数据库";
+    // 根据lineName确定保存到哪个表
+    QString lineName = "ED2";
+    if (record.lineName.contains("ED3", Qt::CaseInsensitive)) {
+        lineName = "ED3";
+    }
+    
+    if (m_database->saveTrayRecord(dbRecord, lineName)) {
+        qCInfo(logData) << QString("%1数据记录已保存到数据库").arg(lineName);
     } else {
-        qCWarning(logData) << "数据记录保存失败";
+        qCWarning(logData) << QString("%1数据记录保存失败").arg(lineName);
     }
 }
 
@@ -1041,64 +1155,94 @@ void MainWindow::saveModelInfoToDatabase(const ModelManager::ModelInfo &model)
 
 void MainWindow::savePositionDataToDatabase()
 {
-    qCInfo(logData) << "保存位置数据到数据库";
+    qCInfo(logData) << "保存ED2位置数据到数据库";
     
-    // 清空现有位置数据
-    m_database->clearPositionData();
-    qCInfo(logData) << "已清空数据库中的位置数据";
+    // 先清空ED2的位置数据（position 0-29）
+    if (!m_database->clearPositionDataRange(0, 30, "ED2")) {
+        qCWarning(logData) << "清空ED2位置数据失败";
+    }
     
     // 获取ED2LineWidget的位置数据
     QList<PositionData> positionData = ui->ed2LineWidget->getPositionData();
-    qCInfo(logData) << QString("获取到%1个位置数据").arg(positionData.size());
+    qCInfo(logData) << QString("获取到%1个ED2位置数据").arg(positionData.size());
     
-    // 保存每个位置的数据
+    // 保存每个位置的数据（ED2使用0-29）
     int savedCount = 0;
     for (const PositionData &data : positionData) {
         if (!data.isEmpty) {
-            m_database->savePositionData(data, data.position);
-            qCInfo(logData) << QString("保存位置%1数据 - 车型:%2, 数量:%3").arg(data.position).arg(data.modelType).arg(data.quantity);
+            m_database->savePositionData(data, data.position, "ED2");  // ED2位置：0-29
+            qCInfo(logData) << QString("保存ED2位置%1数据 - 车型:%2, 数量:%3").arg(data.position).arg(data.modelType).arg(data.quantity);
             savedCount++;
         }
     }
     
-    qCInfo(logData) << QString("位置数据保存完成，共保存%1个位置").arg(savedCount);
+    qCInfo(logData) << QString("ED2位置数据保存完成，共保存%1个位置").arg(savedCount);
+}
+
+void MainWindow::saveED3PositionDataToDatabase()
+{
+    qCInfo(logData) << "保存ED3位置数据到数据库";
+    
+    // 先清空ED3的位置数据（position 0-29）
+    if (!m_database->clearPositionDataRange(0, 30, "ED3")) {
+        qCWarning(logData) << "清空ED3位置数据失败";
+    }
+    
+    // 获取ED3LineWidget的位置数据
+    QList<PositionData> positionData = ui->ed3LineWidget->getPositionData();
+    qCInfo(logData) << QString("获取到%1个ED3位置数据").arg(positionData.size());
+    
+    // 保存每个位置的数据（ED3也使用0-29，存储在独立的ed3_position_data表中）
+    int savedCount = 0;
+    for (const PositionData &data : positionData) {
+        if (!data.isEmpty) {
+            m_database->savePositionData(data, data.position, "ED3");  // ED3位置：0-29
+            qCInfo(logData) << QString("保存ED3位置%1数据 - 车型:%2, 数量:%3").arg(data.position).arg(data.modelType).arg(data.quantity);
+            savedCount++;
+        }
+    }
+    
+    qCInfo(logData) << QString("ED3位置数据保存完成，共保存%1个位置").arg(savedCount);
 }
 
 void MainWindow::loadPositionDataFromDatabase()
 {
-    qCInfo(logData) << "从数据库加载位置数据";
+    qCInfo(logData) << "从数据库加载ED2位置数据";
     
-    QList<PositionData> positions = m_database->loadPositionData();
+    // 直接从ed2_position_data表加载数据
+    QList<PositionData> ed2Positions = m_database->loadPositionData("ED2");
     
-    // 输出加载的位置数据详情
-    qCInfo(logData) << QString("从数据库加载了%1个位置数据").arg(positions.size());
-    for (const PositionData &pos : positions) {
-        qCInfo(logData) << QString("位置%1: %2, 数量:%3, 颜色:%4, 空位:%5")
-                        .arg(pos.position).arg(pos.modelType).arg(pos.quantity)
-                        .arg(pos.color).arg(pos.isEmpty ? "是" : "否");
-    }
+    qCInfo(logData) << QString("从数据库加载了%1个ED2位置数据").arg(ed2Positions.size());
     
     // 恢复位置数据到ED2LineWidget
-    if (!positions.isEmpty()) {
-        ui->ed2LineWidget->setPositionData(positions);
-        qCInfo(logData) << QString("已恢复%1个位置的数据").arg(positions.size());
-        
-        // 输出恢复后的位置状态
-        QList<::PositionData> currentData = ui->ed2LineWidget->getPositionData();
-        qCInfo(logData) << "恢复后的位置状态:";
-        for (int i = 0; i < currentData.size(); ++i) {
-            const ::PositionData &pos = currentData[i];
-            if (!pos.isEmpty) {
-                qCInfo(logData) << QString("位置%1: %2, 数量:%3").arg(i).arg(pos.modelType).arg(pos.quantity);
-            } else {
-                qCInfo(logData) << QString("位置%1: 空").arg(i);
-            }
-        }
+    if (!ed2Positions.isEmpty()) {
+        ui->ed2LineWidget->setPositionData(ed2Positions);
+        qCInfo(logData) << QString("已恢复%1个ED2位置的数据").arg(ed2Positions.size());
     } else {
-        qCInfo(logData) << "没有找到位置数据";
+        qCInfo(logData) << "没有找到ED2位置数据";
     }
     
-    qCInfo(logData) << "位置数据加载完成";
+    qCInfo(logData) << "ED2位置数据加载完成";
+}
+
+void MainWindow::loadED3PositionDataFromDatabase()
+{
+    qCInfo(logData) << "从数据库加载ED3位置数据";
+    
+    // 直接从ed3_position_data表加载数据
+    QList<PositionData> ed3Positions = m_database->loadPositionData("ED3");
+    
+    qCInfo(logData) << QString("从数据库加载了%1个ED3位置数据").arg(ed3Positions.size());
+    
+    // 恢复位置数据到ED3LineWidget
+    if (!ed3Positions.isEmpty()) {
+        ui->ed3LineWidget->setPositionData(ed3Positions);
+        qCInfo(logData) << QString("已恢复%1个ED3位置的数据").arg(ed3Positions.size());
+    } else {
+        qCInfo(logData) << "没有找到ED3位置数据";
+    }
+    
+    qCInfo(logData) << "ED3位置数据加载完成";
 }
 
 void MainWindow::saveTcpConfigToDatabase()
@@ -1148,43 +1292,4 @@ void MainWindow::loadTcpConfigFromDatabase()
     }
     
     qCInfo(logData) << "TCP配置加载完成";
-}
-
-void MainWindow::saveLineConfigToDatabase()
-{
-    qCInfo(logData) << "保存生产线配置到数据库";
-    
-    LineConfig config;
-    config.currentLine = m_currentLine;
-    config.ed2Name = m_ed2Name;
-    config.ed3Name = m_ed3Name;
-    
-    if (m_database->saveLineConfig(config)) {
-        qCInfo(logData) << "生产线配置已保存到数据库";
-    } else {
-        qCWarning(logData) << "生产线配置保存失败";
-    }
-}
-
-void MainWindow::loadLineConfigFromDatabase()
-{
-    qCInfo(logData) << "从数据库加载生产线配置";
-    
-    LineConfig config = m_database->loadLineConfig();
-    
-    // 应用生产线配置
-    if (!config.currentLine.isEmpty()) {
-        m_currentLine = config.currentLine;
-    }
-    if (!config.ed2Name.isEmpty()) {
-        m_ed2Name = config.ed2Name;
-    }
-    if (!config.ed3Name.isEmpty()) {
-        m_ed3Name = config.ed3Name;
-    }
-    
-    // 更新UI显示
-    updateLineDisplayNames();
-    
-    qCInfo(logData) << "生产线配置加载完成";
 }

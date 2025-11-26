@@ -30,8 +30,8 @@ public:
     // 设置位置数据
     void setPositionData(const QList<::PositionData> &data);
     
-    // 更新生产线标签
-    void updateLineLabels(const QString &currentLine, const QString &ed2Name, const QString &ed3Name);
+    // 更新生产线标签（统一使用固定名称）
+    void updateLineLabels(const QString &lineName = "ED生产线");
 
 signals:
     void dataExited(const QString &modelType, const QString &trayType);

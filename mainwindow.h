@@ -51,6 +51,12 @@ private slots:
     void onRecordsCleared();
     void onRecordCountChanged(int count);
     void onED2DataExited(const QString &modelType, const QString &trayType);
+    
+    // ED3数据相关槽函数
+    void onED3RecordAdded(const DataModel::TrayRecord &record);
+    void onED3RecordsCleared();
+    void onED3RecordCountChanged(int count);
+    void onED3DataExited(const QString &modelType, const QString &trayType);
     void onAddModel();
     void onClearModels();
     void onColorPickerClicked();
@@ -66,7 +72,6 @@ private slots:
     void onTcpDataReceived(const QByteArray &data);
     void onTcpError(const QString &error);
     void onTcpHeartbeatReceived();
-    void onApplyLineConfig();
     void onTcpDataParsed(unsigned char status1, unsigned int value1, unsigned int value2,
                         unsigned char status2, unsigned int value3, unsigned int value4, const QString &timestamp);
 
@@ -76,6 +81,7 @@ private:
     void setupTable();
     void updateStatus();
     void addTableRow(const DataModel::TrayRecord &record);
+    void addED3TableRow(const DataModel::TrayRecord &record);
     QString getOperationText(const QString &position, const QString &trayType) const;
     void exportToCSV(const QString &filename);
     void updateModelComboBox();
@@ -85,9 +91,6 @@ private:
     void updateConnectionStatus();
     void appendToCommunicationLog(const QString &message);
     void sendRecordToServer(const DataModel::TrayRecord &record);
-    void updateLineDisplayNames();
-    void loadLineConfig();
-    void saveLineConfig();
     
     // 数据库相关方法
     void initializeDatabase();
@@ -97,16 +100,17 @@ private:
     void saveModelInfoToDatabase(const ModelManager::ModelInfo &model);
     void savePositionDataToDatabase();
     void loadPositionDataFromDatabase();
+    void saveED3PositionDataToDatabase();
+    void loadED3PositionDataFromDatabase();
     void saveTcpConfigToDatabase();
     void loadTcpConfigFromDatabase();
-    void saveLineConfigToDatabase();
-    void loadLineConfigFromDatabase();
 
     // UI组件
     Ui::MainWindow *ui;
     
     // 数据模型
-    DataModel *m_dataModel;
+    DataModel *m_dataModel;      // ED2数据模型
+    DataModel *m_dataModelED3;  // ED3数据模型
     
     // 车型管理器
     ModelManager *m_modelManager;
@@ -117,13 +121,9 @@ private:
     // 数据库
     Database *m_database;
     
-    // 生产线配置
-    QString m_currentLine;
-    QString m_ed2Name;
-    QString m_ed3Name;
-    
     // 状态信息
-    int m_totalRecords;
+    int m_totalRecords;      // ED2记录总数
+    int m_totalRecordsED3;   // ED3记录总数
     
     // 颜色选择
     QString m_selectedColor;
