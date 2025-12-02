@@ -87,19 +87,26 @@ void ED2LineWidget::addDataAtEntry(const QString &modelType, int quantity, const
 {
     qCInfo(logED2) << QString("ED2线入口添加数据 - 车型:%1, 数量:%2, 颜色:%3").arg(modelType).arg(quantity).arg(color);
     
-    // 检查是否所有位置都已满
-    bool allFull = true;
-    for (int i = 0; i < 30; ++i) {
-        if (m_positionData[i].isEmpty) {
-            allFull = false;
-            break;
-        }
-    }
-    
-    if (allFull) {
-        qCInfo(logED2) << "所有位置已满，先移除出口数据";
-        // 如果所有位置都满了，先移除出口的数据
+    // 检查出口位置（位置0）是否有数据，如果有则先取出
+    if (!m_positionData[0].isEmpty) {
+        qCInfo(logED2) << "出口位置有数据，先移除出口数据";
+        // 如果出口位置有数据，先移除出口的数据（会发出dataExited信号）
         removeDataAtExit();
+    } else {
+        // 检查是否所有位置都已满
+        bool allFull = true;
+        for (int i = 0; i < 30; ++i) {
+            if (m_positionData[i].isEmpty) {
+                allFull = false;
+                break;
+            }
+        }
+        
+        if (allFull) {
+            qCInfo(logED2) << "所有位置已满，先移除出口数据";
+            // 如果所有位置都满了，先移除出口的数据
+            removeDataAtExit();
+        }
     }
     
     // U型布局的数据流动：入口(29) → 28→27→...→15 → 14→13→...→1 → 出口(0)

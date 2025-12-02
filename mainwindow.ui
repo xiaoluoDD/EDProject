@@ -499,6 +499,73 @@
           </layout>
          </widget>
         </item>
+        <item>
+         <widget class="QGroupBox" name="groupBox_delete_records">
+          <property name="title">
+           <string>删除历史记录</string>
+          </property>
+          <layout class="QVBoxLayout" name="verticalLayout_delete_records">
+           <item>
+            <layout class="QHBoxLayout" name="horizontalLayout_delete_date">
+             <item>
+              <widget class="QLabel" name="label_delete_date">
+               <property name="text">
+                <string>删除日期以前的记录:</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QDateEdit" name="dateEdit_delete_date">
+               <property name="calendarPopup">
+                <bool>true</bool>
+               </property>
+               <property name="date">
+                <date>
+                 <year>2025</year>
+                 <month>1</month>
+                 <day>1</day>
+                </date>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <spacer name="horizontalSpacer_delete">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QPushButton" name="pushButton_delete_records">
+               <property name="text">
+                <string>删除记录</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <widget class="QLabel" name="label_delete_hint">
+             <property name="text">
+              <string>提示: 将删除选中日期之前的所有ED2和ED3记录（不包括选中日期当天的记录）</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+             <property name="styleSheet">
+              <string>QLabel { color: #666; font-size: 10px; }</string>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
        </layout>
       </widget>
      </widget>

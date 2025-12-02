@@ -131,6 +131,7 @@ void MainWindow::setupConnections()
     connect(ui->pushButton_connect, &QPushButton::clicked, this, &MainWindow::onConnectToServer);
     connect(ui->pushButton_disconnect, &QPushButton::clicked, this, &MainWindow::onDisconnectFromServer);
     connect(ui->pushButton_save_tcp_config, &QPushButton::clicked, this, &MainWindow::onSaveTcpConfig);
+    connect(ui->pushButton_delete_records, &QPushButton::clicked, this, &MainWindow::onDeleteRecordsBeforeDate);
     connect(m_tcpClient, &TcpClient::connected, this, &MainWindow::onTcpConnected);
     connect(m_tcpClient, &TcpClient::disconnected, this, &MainWindow::onTcpDisconnected);
     connect(m_tcpClient, &TcpClient::dataReceived, this, &MainWindow::onTcpDataReceived);
@@ -990,10 +991,10 @@ void MainWindow::addModelTableRow(const ModelManager::ModelInfo &model)
     // 数量
     ui->tableWidget_models->setItem(row, 2, new QTableWidgetItem(QString::number(model.quantity)));
     
-    // 颜色
-    QTableWidgetItem *colorItem = new QTableWidgetItem(model.color);
+    // 颜色 - 只显示颜色块，不显示十六进制值
+    QTableWidgetItem *colorItem = new QTableWidgetItem("");  // 空文本，只显示颜色背景
     colorItem->setBackground(QColor(model.color));
-    colorItem->setForeground(QColor(model.color).lightness() > 128 ? Qt::black : Qt::white);
+    colorItem->setTextAlignment(Qt::AlignCenter);  // 居中对齐
     ui->tableWidget_models->setItem(row, 3, colorItem);
 }
 
@@ -1016,10 +1017,10 @@ void MainWindow::updateModelTableRow(const ModelManager::ModelInfo &model)
             ui->tableWidget_models->setItem(i, 1, new QTableWidgetItem(model.name));
             ui->tableWidget_models->setItem(i, 2, new QTableWidgetItem(QString::number(model.quantity)));
             
-            // 更新颜色
-            QTableWidgetItem *colorItem = new QTableWidgetItem(model.color);
+            // 更新颜色 - 只显示颜色块，不显示十六进制值
+            QTableWidgetItem *colorItem = new QTableWidgetItem("");  // 空文本，只显示颜色背景
             colorItem->setBackground(QColor(model.color));
-            colorItem->setForeground(QColor(model.color).lightness() > 128 ? Qt::black : Qt::white);
+            colorItem->setTextAlignment(Qt::AlignCenter);  // 居中对齐
             ui->tableWidget_models->setItem(i, 3, colorItem);
             break;
         }
@@ -1091,6 +1092,87 @@ void MainWindow::onSaveTcpConfig()
     } else {
         QMessageBox::critical(this, "错误", "TCP配置保存失败！");
         qCWarning(logData) << "TCP配置保存失败";
+    }
+}
+
+void MainWindow::onDeleteRecordsBeforeDate()
+{
+    qCInfo(logData) << "用户请求删除历史记录";
+    
+    // 获取选中的日期
+    QDate selectedDate = ui->dateEdit_delete_date->date();
+    QDateTime deleteDate = QDateTime(selectedDate, QTime(0, 0, 0));
+    
+    // 确认对话框
+    QString confirmMessage = QString("确定要删除 %1 之前的所有记录吗？\n\n"
+                                    "此操作将删除：\n"
+                                    "- ED2生产线的所有历史记录\n"
+                                    "- ED3生产线的所有历史记录\n\n"
+                                    "此操作不可恢复！")
+                            .arg(selectedDate.toString("yyyy-MM-dd"));
+    
+    int ret = QMessageBox::question(this, "确认删除", confirmMessage, 
+                                   QMessageBox::Yes | QMessageBox::No,
+                                   QMessageBox::No);
+    
+    if (ret != QMessageBox::Yes) {
+        qCInfo(logData) << "用户取消删除操作";
+        return;
+    }
+    
+    qCInfo(logData) << QString("开始删除 %1 之前的记录").arg(selectedDate.toString("yyyy-MM-dd"));
+    
+    // 删除ED2记录
+    bool ed2Success = m_database->deleteTrayRecordsBeforeDate(deleteDate, "ED2");
+    
+    // 删除ED3记录
+    bool ed3Success = m_database->deleteTrayRecordsBeforeDate(deleteDate, "ED3");
+    
+    if (ed2Success && ed3Success) {
+        // 重新加载数据
+        qCInfo(logData) << "删除成功，重新加载数据";
+        
+        // 清空数据模型和表格
+        m_dataModel->clearRecords();
+        m_dataModelED3->clearRecords();
+        ui->tableWidget_data->setRowCount(0);
+        ui->tableWidget_ed3_data->setRowCount(0);
+        
+        // 从数据库重新加载数据
+        m_isLoadingData = true;
+        QList<TrayRecord> ed2Records = m_database->loadTrayRecords("ED2");
+        for (const TrayRecord &record : ed2Records) {
+            DataModel::TrayRecord trayRecord;
+            trayRecord.recordTime = record.recordTime;
+            trayRecord.lineName = record.lineName;
+            trayRecord.position = record.position;
+            trayRecord.trayType = record.trayType;
+            trayRecord.modelType = record.modelType;
+            trayRecord.operation = record.operation;
+            m_dataModel->addRecord(trayRecord);
+        }
+        
+        QList<TrayRecord> ed3Records = m_database->loadTrayRecords("ED3");
+        for (const TrayRecord &record : ed3Records) {
+            DataModel::TrayRecord trayRecord;
+            trayRecord.recordTime = record.recordTime;
+            trayRecord.lineName = record.lineName;
+            trayRecord.position = record.position;
+            trayRecord.trayType = record.trayType;
+            trayRecord.modelType = record.modelType;
+            trayRecord.operation = record.operation;
+            m_dataModelED3->addRecord(trayRecord);
+        }
+        m_isLoadingData = false;
+        
+        // 更新状态
+        updateStatus();
+        
+        QMessageBox::information(this, "成功", QString("已成功删除 %1 之前的所有记录！").arg(selectedDate.toString("yyyy-MM-dd")));
+        qCInfo(logData) << "历史记录删除完成";
+    } else {
+        QMessageBox::warning(this, "警告", "删除记录时发生错误，请查看日志！");
+        qCWarning(logData) << "删除历史记录失败";
     }
 }
 

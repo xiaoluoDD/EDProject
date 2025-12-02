@@ -28,6 +28,9 @@
 #include <QHeaderView>
 #include <QMenu>
 #include <QSet>
+#include <QDateEdit>
+#include <QDate>
+#include <QTime>
 #include "datamodel.h"
 #include "ed2linewidget.h"
 #include "modelmanager.h"
@@ -74,6 +77,7 @@ private slots:
     void onConnectToServer();
     void onDisconnectFromServer();
     void onSaveTcpConfig();
+    void onDeleteRecordsBeforeDate();
     void onTcpConnected();
     void onTcpDisconnected();
     void onTcpDataReceived(const QByteArray &data);
