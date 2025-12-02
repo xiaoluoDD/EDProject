@@ -25,6 +25,9 @@
 #include <QColor>
 #include <QBrush>
 #include <QTimer>
+#include <QHeaderView>
+#include <QMenu>
+#include <QSet>
 #include "datamodel.h"
 #include "ed2linewidget.h"
 #include "modelmanager.h"
@@ -78,6 +81,10 @@ private slots:
     void onTcpHeartbeatReceived();
     void onTcpDataParsed(unsigned char status1, unsigned int value1, unsigned int value2,
                         unsigned char status2, unsigned int value3, unsigned int value4, const QString &timestamp);
+    
+    // 表格筛选相关槽函数
+    void onTableHeaderClicked(int column);
+    void onED3TableHeaderClicked(int column);
 
 private:
     void setupUI();
@@ -115,6 +122,14 @@ private:
     void deleteTrayRecordInDatabase(const QString &lineName, int position, const QString &modelName);
     void checkAndRemoveAbnormalExit(const QString &lineName);  // 检查并移除异常状态的出口数据
     void moveAllPositionsForward(const QString &lineName);  // 移动所有位置数据向前一个位置
+    
+    // 表格筛选相关方法
+    void setupTableFilter();  // 设置表格筛选功能
+    void showFilterMenu(QTableWidget *table, int column);  // 显示筛选菜单
+    void applyFilter(QTableWidget *table, int column, const QString &filterValue);  // 应用筛选
+    void clearFilter(QTableWidget *table);  // 清除所有筛选
+    QStringList getUniqueColumnValues(QTableWidget *table, int column);  // 获取列的唯一值列表
+    void updateTableHeaderStyle(QTableWidget *table);  // 更新表头样式，显示筛选状态
 
     // UI组件
     Ui::MainWindow *ui;
@@ -145,6 +160,10 @@ private:
     // 取出时的状态信息（用于表格显示）
     QString m_ed2ExitStatus;  // ED2取出时的状态
     QString m_ed3ExitStatus;  // ED3取出时的状态
+    
+    // 表格筛选相关
+    QMap<int, QString> m_ed2Filters;  // ED2表格的筛选条件（列索引 -> 筛选值）
+    QMap<int, QString> m_ed3Filters;  // ED3表格的筛选条件（列索引 -> 筛选值）
 };
 
 #endif // MAINWINDOW_H

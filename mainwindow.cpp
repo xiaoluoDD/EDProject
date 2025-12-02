@@ -1,6 +1,10 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "logger.h"
+#include <QHeaderView>
+#include <QMenu>
+#include <QCursor>
+#include <QPoint>
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -21,6 +25,7 @@ MainWindow::MainWindow(QWidget *parent)
     setupUI();
     setupConnections();
     setupTable();
+    setupTableFilter();
     updateStatus();
     
     // 初始化数据库
@@ -139,7 +144,7 @@ void MainWindow::setupTable()
     // 设置数据记录表格属性
     ui->tableWidget_data->setAlternatingRowColors(true);
     ui->tableWidget_data->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tableWidget_data->setSortingEnabled(true);
+    ui->tableWidget_data->setSortingEnabled(false);  // 禁用自动排序，只使用筛选功能
     
     // 设置ED2数据记录表头
     QStringList headers;
@@ -149,7 +154,7 @@ void MainWindow::setupTable()
     // 设置ED3数据记录表格属性
     ui->tableWidget_ed3_data->setAlternatingRowColors(true);
     ui->tableWidget_ed3_data->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tableWidget_ed3_data->setSortingEnabled(true);
+    ui->tableWidget_ed3_data->setSortingEnabled(false);  // 禁用自动排序，只使用筛选功能
     
     // 设置ED3数据记录表头
     QStringList ed3Headers;
@@ -168,6 +173,193 @@ void MainWindow::setupTable()
     
     // 初始化车型下拉框
     updateModelComboBox();
+}
+
+void MainWindow::setupTableFilter()
+{
+    // 连接ED2表格表头点击信号
+    connect(ui->tableWidget_data->horizontalHeader(), &QHeaderView::sectionClicked, 
+            this, &MainWindow::onTableHeaderClicked);
+    
+    // 连接ED3表格表头点击信号
+    connect(ui->tableWidget_ed3_data->horizontalHeader(), &QHeaderView::sectionClicked, 
+            this, &MainWindow::onED3TableHeaderClicked);
+    
+    qCInfo(logUI) << "表格筛选功能已初始化";
+}
+
+void MainWindow::onTableHeaderClicked(int column)
+{
+    showFilterMenu(ui->tableWidget_data, column);
+}
+
+void MainWindow::onED3TableHeaderClicked(int column)
+{
+    showFilterMenu(ui->tableWidget_ed3_data, column);
+}
+
+void MainWindow::showFilterMenu(QTableWidget *table, int column)
+{
+    // 创建筛选菜单
+    QMenu *filterMenu = new QMenu(this);
+    
+    // 获取该列的所有唯一值
+    QStringList uniqueValues = getUniqueColumnValues(table, column);
+    
+    // 添加"显示全部"选项
+    QAction *showAllAction = filterMenu->addAction("显示全部");
+    showAllAction->setData(QVariant(""));
+    
+    // 添加分隔线
+    filterMenu->addSeparator();
+    
+    // 添加每个唯一值作为筛选选项
+    for (const QString &value : uniqueValues) {
+        if (!value.isEmpty()) {
+            QAction *action = filterMenu->addAction(value);
+            action->setData(QVariant(value));
+            
+            // 如果该列已经有筛选条件，标记当前选中的值
+            QMap<int, QString> *filters = (table == ui->tableWidget_data) ? &m_ed2Filters : &m_ed3Filters;
+            if (filters->contains(column) && filters->value(column) == value) {
+                action->setCheckable(true);
+                action->setChecked(true);
+            }
+        }
+    }
+    
+    // 显示菜单
+    QPoint pos = QCursor::pos();
+    QAction *selectedAction = filterMenu->exec(pos);
+    
+    if (selectedAction) {
+        QString filterValue = selectedAction->data().toString();
+        QMap<int, QString> *filters = (table == ui->tableWidget_data) ? &m_ed2Filters : &m_ed3Filters;
+        
+        if (filterValue.isEmpty()) {
+            // 清除该列的筛选
+            filters->remove(column);
+            // 重新应用所有剩余的筛选条件
+            if (filters->isEmpty()) {
+                clearFilter(table);
+            } else {
+                // 重新应用所有筛选条件
+                applyFilter(table, -1, "");  // column参数在这里不重要，因为会应用所有筛选
+            }
+        } else {
+            // 应用筛选
+            (*filters)[column] = filterValue;
+            // 应用所有筛选条件（包括新添加的）
+            applyFilter(table, column, filterValue);
+        }
+        
+        // 更新表头显示（可选：在表头显示筛选图标或标记）
+        updateTableHeaderStyle(table);
+    }
+    
+    delete filterMenu;
+}
+
+void MainWindow::applyFilter(QTableWidget *table, int column, const QString &filterValue)
+{
+    // 先清除所有行的隐藏状态
+    for (int row = 0; row < table->rowCount(); ++row) {
+        table->setRowHidden(row, false);
+    }
+    
+    // 获取所有筛选条件
+    QMap<int, QString> *filters = (table == ui->tableWidget_data) ? &m_ed2Filters : &m_ed3Filters;
+    
+    // 如果没有筛选条件，显示所有行
+    if (filters->isEmpty()) {
+        qCInfo(logData) << "已清除所有筛选";
+        return;
+    }
+    
+    // 应用所有筛选条件（AND逻辑：所有条件都满足才显示）
+    for (int row = 0; row < table->rowCount(); ++row) {
+        bool shouldShow = true;
+        
+        // 检查该行是否满足所有筛选条件
+        for (auto it = filters->begin(); it != filters->end(); ++it) {
+            int filterColumn = it.key();
+            QString filterVal = it.value();
+            
+            QTableWidgetItem *item = table->item(row, filterColumn);
+            if (item) {
+                QString cellValue = item->text();
+                // 如果单元格值不匹配筛选条件，该行不应该显示
+                if (cellValue != filterVal) {
+                    shouldShow = false;
+                    break;
+                }
+            } else {
+                // 如果单元格为空，且筛选值不为空，则不显示
+                if (!filterVal.isEmpty()) {
+                    shouldShow = false;
+                    break;
+                }
+            }
+        }
+        
+        // 根据shouldShow决定是否隐藏该行
+        table->setRowHidden(row, !shouldShow);
+    }
+    
+    qCInfo(logData) << QString("已应用筛选 - 列%1: %2，共%3个筛选条件").arg(column).arg(filterValue).arg(filters->size());
+}
+
+void MainWindow::clearFilter(QTableWidget *table)
+{
+    // 显示所有行
+    for (int row = 0; row < table->rowCount(); ++row) {
+        table->setRowHidden(row, false);
+    }
+    
+    qCInfo(logData) << "已清除所有筛选";
+}
+
+QStringList MainWindow::getUniqueColumnValues(QTableWidget *table, int column)
+{
+    QSet<QString> uniqueSet;
+    
+    for (int row = 0; row < table->rowCount(); ++row) {
+        QTableWidgetItem *item = table->item(row, column);
+        if (item && !item->text().isEmpty()) {
+            uniqueSet.insert(item->text());
+        }
+    }
+    
+    QStringList uniqueList = uniqueSet.values();
+    uniqueList.sort();
+    return uniqueList;
+}
+
+void MainWindow::updateTableHeaderStyle(QTableWidget *table)
+{
+    QMap<int, QString> *filters = (table == ui->tableWidget_data) ? &m_ed2Filters : &m_ed3Filters;
+    
+    // 更新表头样式，显示哪些列有筛选
+    for (int col = 0; col < table->columnCount(); ++col) {
+        QTableWidgetItem *headerItem = table->horizontalHeaderItem(col);
+        if (headerItem) {
+            QString headerText = headerItem->text();
+            if (filters->contains(col)) {
+                // 有筛选的列，在表头文本后添加标记
+                if (!headerText.endsWith(" [筛选]")) {
+                    headerItem->setText(headerText + " [筛选]");
+                    headerItem->setForeground(QBrush(QColor("#2196F3")));  // 蓝色标记
+                }
+            } else {
+                // 没有筛选的列，恢复原始文本
+                if (headerText.endsWith(" [筛选]")) {
+                    headerText.remove(" [筛选]");
+                    headerItem->setText(headerText);
+                    headerItem->setForeground(QBrush());  // 恢复默认颜色
+                }
+            }
+        }
+    }
 }
 
 void MainWindow::onAddRecord()
@@ -232,6 +424,8 @@ void MainWindow::onRecordAdded(const DataModel::TrayRecord &record)
 void MainWindow::onRecordsCleared()
 {
     ui->tableWidget_data->setRowCount(0);
+    m_ed2Filters.clear();
+    updateTableHeaderStyle(ui->tableWidget_data);
     updateStatus();
 }
 
@@ -256,6 +450,8 @@ void MainWindow::onED3RecordAdded(const DataModel::TrayRecord &record)
 void MainWindow::onED3RecordsCleared()
 {
     ui->tableWidget_ed3_data->setRowCount(0);
+    m_ed3Filters.clear();
+    updateTableHeaderStyle(ui->tableWidget_ed3_data);
     updateStatus();
 }
 
@@ -451,6 +647,24 @@ void MainWindow::addTableRow(const DataModel::TrayRecord &record)
     }
     // 正常状态不设置背景色，使用默认样式
     ui->tableWidget_data->setItem(row, 4, statusItem);
+    
+    // 检查筛选条件，如果新行不符合筛选条件则隐藏
+    if (!m_ed2Filters.isEmpty()) {
+        bool shouldShow = true;
+        for (auto it = m_ed2Filters.begin(); it != m_ed2Filters.end(); ++it) {
+            int filterColumn = it.key();
+            QString filterVal = it.value();
+            QTableWidgetItem *item = ui->tableWidget_data->item(row, filterColumn);
+            if (item && item->text() != filterVal) {
+                shouldShow = false;
+                break;
+            } else if (!item && !filterVal.isEmpty()) {
+                shouldShow = false;
+                break;
+            }
+        }
+        ui->tableWidget_data->setRowHidden(row, !shouldShow);
+    }
 }
 
 void MainWindow::addED3TableRow(const DataModel::TrayRecord &record)
@@ -566,6 +780,24 @@ void MainWindow::addED3TableRow(const DataModel::TrayRecord &record)
         statusItem->setForeground(QColor("white"));
     }
     ui->tableWidget_ed3_data->setItem(row, 4, statusItem);
+    
+    // 检查筛选条件，如果新行不符合筛选条件则隐藏
+    if (!m_ed3Filters.isEmpty()) {
+        bool shouldShow = true;
+        for (auto it = m_ed3Filters.begin(); it != m_ed3Filters.end(); ++it) {
+            int filterColumn = it.key();
+            QString filterVal = it.value();
+            QTableWidgetItem *item = ui->tableWidget_ed3_data->item(row, filterColumn);
+            if (item && item->text() != filterVal) {
+                shouldShow = false;
+                break;
+            } else if (!item && !filterVal.isEmpty()) {
+                shouldShow = false;
+                break;
+            }
+        }
+        ui->tableWidget_ed3_data->setRowHidden(row, !shouldShow);
+    }
 }
 
 QString MainWindow::getOperationText(const QString &position, const QString &trayType) const
