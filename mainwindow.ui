@@ -18,29 +18,26 @@
     <item>
      <widget class="QTabWidget" name="tabWidget">
       <property name="currentIndex">
-       <number>2</number>
+       <number>0</number>
       </property>
       <widget class="QWidget" name="tab_data_record">
        <attribute name="title">
         <string>数据记录</string>
        </attribute>
        <layout class="QGridLayout" name="gridLayout_data_tab">
-        <property name="horizontalSpacing">
-         <number>5</number>
-        </property>
-        <property name="verticalSpacing">
+        <property name="spacing">
          <number>5</number>
         </property>
         <item row="0" column="0">
          <widget class="QGroupBox" name="groupBox_ed2_visual">
-          <property name="title">
-           <string>ED2产线可视化</string>
-          </property>
           <property name="minimumSize">
            <size>
             <width>0</width>
             <height>0</height>
            </size>
+          </property>
+          <property name="title">
+           <string>ED2产线可视化</string>
           </property>
           <layout class="QVBoxLayout" name="verticalLayout_ed2">
            <item>
@@ -64,14 +61,14 @@
         </item>
         <item row="0" column="1">
          <widget class="QGroupBox" name="groupBox_data_table">
-          <property name="title">
-           <string>ED2数据记录</string>
-          </property>
           <property name="minimumSize">
            <size>
             <width>0</width>
             <height>0</height>
            </size>
+          </property>
+          <property name="title">
+           <string>ED2数据记录</string>
           </property>
           <layout class="QVBoxLayout" name="verticalLayout_table">
            <item>
@@ -120,14 +117,14 @@
         </item>
         <item row="1" column="0">
          <widget class="QGroupBox" name="groupBox_ed3_visual">
-          <property name="title">
-           <string>ED3产线可视化</string>
-          </property>
           <property name="minimumSize">
            <size>
             <width>0</width>
             <height>0</height>
            </size>
+          </property>
+          <property name="title">
+           <string>ED3产线可视化</string>
           </property>
           <layout class="QVBoxLayout" name="verticalLayout_ed3">
            <item>
@@ -151,14 +148,14 @@
         </item>
         <item row="1" column="1">
          <widget class="QGroupBox" name="groupBox_ed3_data_table">
-          <property name="title">
-           <string>ED3数据记录</string>
-          </property>
           <property name="minimumSize">
            <size>
             <width>0</width>
             <height>0</height>
            </size>
+          </property>
+          <property name="title">
+           <string>ED3数据记录</string>
           </property>
           <layout class="QVBoxLayout" name="verticalLayout_ed3_table">
            <item>
@@ -277,11 +274,11 @@
              </item>
              <item>
               <widget class="QPushButton" name="pushButton_color_picker">
-               <property name="text">
-                <string>选择颜色</string>
-               </property>
                <property name="styleSheet">
                 <string>QPushButton { background-color: #4ECDC4; color: white; border: 2px solid #333; border-radius: 3px; font-weight: bold; }</string>
+               </property>
+               <property name="text">
+                <string>选择颜色</string>
                </property>
               </widget>
              </item>

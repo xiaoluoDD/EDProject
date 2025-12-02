@@ -103,9 +103,11 @@ void MainWindow::setupConnections()
     
     // ED2线可视化连接
     connect(ui->ed2LineWidget, &ED2LineWidget::dataExited, this, &MainWindow::onED2DataExited);
+    connect(ui->ed2LineWidget, &ED2LineWidget::positionDoubleClicked, this, &MainWindow::onED2PositionDoubleClicked);
     
     // ED3线可视化连接
     connect(ui->ed3LineWidget, &ED2LineWidget::dataExited, this, &MainWindow::onED3DataExited);
+    connect(ui->ed3LineWidget, &ED2LineWidget::positionDoubleClicked, this, &MainWindow::onED3PositionDoubleClicked);
     
     // 车型管理连接
     connect(ui->pushButton_add_model, &QPushButton::clicked, this, &MainWindow::onAddModel);
@@ -367,16 +369,88 @@ void MainWindow::addTableRow(const DataModel::TrayRecord &record)
     }
     ui->tableWidget_data->setItem(row, 3, new QTableWidgetItem(QString::number(quantity)));
     
-    // 状态 - 根据操作类型显示
+    // 状态显示逻辑：
+    // 1. 如果是进入操作，显示"进入"
+    // 2. 如果是取出操作，检查位置数据是否有异常，有异常显示"异常"，否则显示"取出"
     QString status = "";
-    if (record.operation.contains("送入") || record.operation.contains("投入")) {
+    
+    // 判断操作类型
+    bool isExitOperation = record.operation.contains("送出") || record.operation.contains("取出");
+    bool isEntryOperation = record.operation.contains("送入") || record.operation.contains("投入");
+    
+    if (isEntryOperation) {
+        // 进入操作：直接显示"进入"
         status = "进入";
-    } else if (record.operation.contains("送出") || record.operation.contains("取出")) {
-        status = "取出";
+    } else if (isExitOperation) {
+        // 取出操作：优先从数据库记录中获取状态（适用于从数据库加载的记录）
+        // 首先尝试从数据库查询该记录的状态
+        QString dbStatus = "";
+        QList<TrayRecord> dbRecords = m_database->loadTrayRecords("ED2");
+        for (const TrayRecord &dbRecord : dbRecords) {
+            if (dbRecord.recordTime == record.recordTime 
+                && dbRecord.modelType == record.modelType 
+                && dbRecord.operation == record.operation) {
+                dbStatus = dbRecord.status;
+                break;
+            }
+        }
+        
+        // 如果从数据库找到了状态，使用数据库的状态
+        if (!dbStatus.isEmpty() && (dbStatus == "异常" || dbStatus == "取出")) {
+            status = dbStatus;
+        } else {
+        // 如果没有从数据库找到，检查是否有保存的异常状态（运行时状态）
+        // 注意：这里不清除状态，因为saveTrayRecordToDatabase还需要使用
+        if (!m_ed2ExitStatus.isEmpty() && m_ed2ExitStatus == "异常") {
+            status = "异常";
+        } else {
+                // 如果没有保存的状态，检查位置数据是否有异常状态
+                QList<PositionData> positionData = m_database->loadPositionData("ED2");
+                QString positionStr = record.position;
+                int pos = -1;
+                
+                // 提取位置编号（可能是"位置X"或"入口"/"出口"）
+                if (positionStr.contains("位置")) {
+                    QString numStr = positionStr.mid(2);  // 去掉"位置"前缀
+                    pos = numStr.toInt();
+                } else if (positionStr == "入口") {
+                    // 入口操作，查找位置29（入口位置）
+                    pos = 29;
+                } else if (positionStr == "出口") {
+                    // 出口操作，查找位置0（出口位置）
+                    pos = 0;
+                }
+                
+                // 从位置数据中查找状态（取出时检查出口位置是否有异常）
+                bool foundAbnormal = false;
+                if (pos >= 0) {
+                    for (const PositionData &posData : positionData) {
+                        if (posData.position == pos && !posData.isEmpty && posData.modelType == record.modelType) {
+                            if (posData.status == "异常") {
+                                foundAbnormal = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                
+                // 如果找到异常状态，显示"异常"，否则显示"取出"
+                status = foundAbnormal ? "异常" : "取出";
+            }
+        }
     } else {
+        // 其他操作：使用操作类型作为状态
         status = record.operation;
     }
-    ui->tableWidget_data->setItem(row, 4, new QTableWidgetItem(status));
+    
+    QTableWidgetItem *statusItem = new QTableWidgetItem(status);
+    // 如果状态为异常，设置为红色背景
+    if (status == "异常") {
+        statusItem->setBackground(QColor("#ff6b6b"));
+        statusItem->setForeground(QColor("white"));
+    }
+    // 正常状态不设置背景色，使用默认样式
+    ui->tableWidget_data->setItem(row, 4, statusItem);
 }
 
 void MainWindow::addED3TableRow(const DataModel::TrayRecord &record)
@@ -411,16 +485,87 @@ void MainWindow::addED3TableRow(const DataModel::TrayRecord &record)
     }
     ui->tableWidget_ed3_data->setItem(row, 3, new QTableWidgetItem(QString::number(quantity)));
     
-    // 状态 - 根据操作类型显示
+    // 状态显示逻辑：
+    // 1. 如果是进入操作，显示"进入"
+    // 2. 如果是取出操作，检查位置数据是否有异常，有异常显示"异常"，否则显示"取出"
     QString status = "";
-    if (record.operation.contains("送入") || record.operation.contains("投入")) {
+    
+    // 判断操作类型
+    bool isExitOperation = record.operation.contains("送出") || record.operation.contains("取出");
+    bool isEntryOperation = record.operation.contains("送入") || record.operation.contains("投入");
+    
+    if (isEntryOperation) {
+        // 进入操作：直接显示"进入"
         status = "进入";
-    } else if (record.operation.contains("送出") || record.operation.contains("取出")) {
-        status = "取出";
+    } else if (isExitOperation) {
+        // 取出操作：优先从数据库记录中获取状态（适用于从数据库加载的记录）
+        // 首先尝试从数据库查询该记录的状态
+        QString dbStatus = "";
+        QList<TrayRecord> dbRecords = m_database->loadTrayRecords("ED3");
+        for (const TrayRecord &dbRecord : dbRecords) {
+            if (dbRecord.recordTime == record.recordTime 
+                && dbRecord.modelType == record.modelType 
+                && dbRecord.operation == record.operation) {
+                dbStatus = dbRecord.status;
+                break;
+            }
+        }
+        
+        // 如果从数据库找到了状态，使用数据库的状态
+        if (!dbStatus.isEmpty() && (dbStatus == "异常" || dbStatus == "取出")) {
+            status = dbStatus;
+        } else {
+        // 如果没有从数据库找到，检查是否有保存的异常状态（运行时状态）
+        // 注意：这里不清除状态，因为saveTrayRecordToDatabase还需要使用
+        if (!m_ed3ExitStatus.isEmpty() && m_ed3ExitStatus == "异常") {
+            status = "异常";
+        } else {
+                // 如果没有保存的状态，检查位置数据是否有异常状态
+                QList<PositionData> positionData = m_database->loadPositionData("ED3");
+                QString positionStr = record.position;
+                int pos = -1;
+                
+                // 提取位置编号（可能是"位置X"或"入口"/"出口"）
+                if (positionStr.contains("位置")) {
+                    QString numStr = positionStr.mid(2);  // 去掉"位置"前缀
+                    pos = numStr.toInt();
+                } else if (positionStr == "入口") {
+                    // 入口操作，查找位置29（入口位置）
+                    pos = 29;
+                } else if (positionStr == "出口") {
+                    // 出口操作，查找位置0（出口位置）
+                    pos = 0;
+                }
+                
+                // 从位置数据中查找状态（取出时检查出口位置是否有异常）
+                bool foundAbnormal = false;
+                if (pos >= 0) {
+                    for (const PositionData &posData : positionData) {
+                        if (posData.position == pos && !posData.isEmpty && posData.modelType == record.modelType) {
+                            if (posData.status == "异常") {
+                                foundAbnormal = true;
+                                break;
+                            }
+                        }
+                    }
+                }
+                
+                // 如果找到异常状态，显示"异常"，否则显示"取出"
+                status = foundAbnormal ? "异常" : "取出";
+            }
+        }
     } else {
+        // 其他操作：使用操作类型作为状态
         status = record.operation;
     }
-    ui->tableWidget_ed3_data->setItem(row, 4, new QTableWidgetItem(status));
+    
+    QTableWidgetItem *statusItem = new QTableWidgetItem(status);
+    // 如果状态为异常，设置为红色背景
+    if (status == "异常") {
+        statusItem->setBackground(QColor("#ff6b6b"));
+        statusItem->setForeground(QColor("white"));
+    }
+    ui->tableWidget_ed3_data->setItem(row, 4, statusItem);
 }
 
 QString MainWindow::getOperationText(const QString &position, const QString &trayType) const
@@ -909,6 +1054,10 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
                     // 保存位置数据到数据库
                     savePositionDataToDatabase();
                     saveED3PositionDataToDatabase();
+                    
+                    // 检查出口位置是否异常，如果是则立即取出
+                    checkAndRemoveAbnormalExit("ED2");
+                    checkAndRemoveAbnormalExit("ED3");
                 }
             } else {
                 // 车型未绑定，弹窗提示
@@ -982,6 +1131,10 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
                     // 保存位置数据到数据库
                     savePositionDataToDatabase();
                     saveED3PositionDataToDatabase();
+                    
+                    // 检查出口位置是否异常，如果是则立即取出
+                    checkAndRemoveAbnormalExit("ED2");
+                    checkAndRemoveAbnormalExit("ED3");
                 }
             } else {
                 // 车型未绑定，弹窗提示
@@ -1112,11 +1265,47 @@ void MainWindow::saveTrayRecordToDatabase(const DataModel::TrayRecord &record)
         }
     }
     
-    // 判断状态
-    if (record.operation.contains("送入") || record.operation.contains("投入")) {
+    // 判断状态 - 如果是手动操作，需要从位置数据中获取状态
+    if (record.operation.contains("手动")) {
+        // 从位置数据中查找对应位置的状态
+        QString lineNameForPos = record.lineName.contains("ED3") ? "ED3" : "ED2";
+        QList<PositionData> positionData = m_database->loadPositionData(lineNameForPos);
+        QString positionStr = record.position;
+        // 提取位置编号
+        int pos = -1;
+        if (positionStr.contains("位置")) {
+            QString numStr = positionStr.mid(2);  // 去掉"位置"前缀
+            pos = numStr.toInt();
+        }
+        
+        if (pos >= 0) {
+            for (const PositionData &posData : positionData) {
+                if (posData.position == pos && !posData.isEmpty) {
+                    status = posData.status.isEmpty() ? "正常" : posData.status;
+                    break;
+                }
+            }
+        }
+        
+        if (status.isEmpty()) {
+            status = "正常";  // 默认状态
+        }
+    } else if (record.operation.contains("送入") || record.operation.contains("投入")) {
         status = "进入";
     } else if (record.operation.contains("送出") || record.operation.contains("取出")) {
-        status = "取出";
+        // 取出操作：检查是否有保存的异常状态
+        // 优先使用保存的取出状态（从checkAndRemoveAbnormalExit中保存）
+        QString lineNameForExit = record.lineName.contains("ED3") ? "ED3" : "ED2";
+        if (lineNameForExit == "ED2" && !m_ed2ExitStatus.isEmpty() && m_ed2ExitStatus == "异常") {
+            status = "异常";
+            m_ed2ExitStatus = "";  // 使用后清除（saveTrayRecordToDatabase在addTableRow之后调用）
+        } else if (lineNameForExit == "ED3" && !m_ed3ExitStatus.isEmpty() && m_ed3ExitStatus == "异常") {
+            status = "异常";
+            m_ed3ExitStatus = "";  // 使用后清除（saveTrayRecordToDatabase在addTableRow之后调用）
+        } else {
+            // 如果没有保存的状态，默认保存"取出"
+            status = "取出";
+        }
     } else {
         status = record.operation;
     }
@@ -1157,52 +1346,64 @@ void MainWindow::savePositionDataToDatabase()
 {
     qCInfo(logData) << "保存ED2位置数据到数据库";
     
-    // 先清空ED2的位置数据（position 0-29）
-    if (!m_database->clearPositionDataRange(0, 30, "ED2")) {
-        qCWarning(logData) << "清空ED2位置数据失败";
-    }
-    
-    // 获取ED2LineWidget的位置数据
+    // 获取ED2LineWidget的位置数据（包含状态信息）
     QList<PositionData> positionData = ui->ed2LineWidget->getPositionData();
     qCInfo(logData) << QString("获取到%1个ED2位置数据").arg(positionData.size());
     
-    // 保存每个位置的数据（ED2使用0-29）
+    // 增量更新：只更新有数据的位置，清空空位置
     int savedCount = 0;
+    int deletedCount = 0;
     for (const PositionData &data : positionData) {
         if (!data.isEmpty) {
-            m_database->savePositionData(data, data.position, "ED2");  // ED2位置：0-29
-            qCInfo(logData) << QString("保存ED2位置%1数据 - 车型:%2, 数量:%3").arg(data.position).arg(data.modelType).arg(data.quantity);
-            savedCount++;
+            // 保存或更新有数据的位置（包含状态信息）
+            if (m_database->savePositionData(data, data.position, "ED2")) {
+                qCInfo(logData) << QString("保存ED2位置%1数据 - 车型:%2, 数量:%3, 状态:%4")
+                               .arg(data.position).arg(data.modelType).arg(data.quantity).arg(data.status);
+                savedCount++;
+            } else {
+                qCWarning(logData) << QString("保存ED2位置%1数据失败").arg(data.position);
+            }
+        } else {
+            // 清空空位置的数据
+            if (m_database->deletePositionData(data.position, "ED2")) {
+                deletedCount++;
+            }
         }
     }
     
-    qCInfo(logData) << QString("ED2位置数据保存完成，共保存%1个位置").arg(savedCount);
+    qCInfo(logData) << QString("ED2位置数据保存完成 - 更新%1个位置，清空%2个位置").arg(savedCount).arg(deletedCount);
 }
 
 void MainWindow::saveED3PositionDataToDatabase()
 {
     qCInfo(logData) << "保存ED3位置数据到数据库";
     
-    // 先清空ED3的位置数据（position 0-29）
-    if (!m_database->clearPositionDataRange(0, 30, "ED3")) {
-        qCWarning(logData) << "清空ED3位置数据失败";
-    }
-    
-    // 获取ED3LineWidget的位置数据
+    // 获取ED3LineWidget的位置数据（包含状态信息）
     QList<PositionData> positionData = ui->ed3LineWidget->getPositionData();
     qCInfo(logData) << QString("获取到%1个ED3位置数据").arg(positionData.size());
     
-    // 保存每个位置的数据（ED3也使用0-29，存储在独立的ed3_position_data表中）
+    // 增量更新：只更新有数据的位置，清空空位置
     int savedCount = 0;
+    int deletedCount = 0;
     for (const PositionData &data : positionData) {
         if (!data.isEmpty) {
-            m_database->savePositionData(data, data.position, "ED3");  // ED3位置：0-29
-            qCInfo(logData) << QString("保存ED3位置%1数据 - 车型:%2, 数量:%3").arg(data.position).arg(data.modelType).arg(data.quantity);
-            savedCount++;
+            // 保存或更新有数据的位置（包含状态信息）
+            if (m_database->savePositionData(data, data.position, "ED3")) {
+                qCInfo(logData) << QString("保存ED3位置%1数据 - 车型:%2, 数量:%3, 状态:%4")
+                               .arg(data.position).arg(data.modelType).arg(data.quantity).arg(data.status);
+                savedCount++;
+            } else {
+                qCWarning(logData) << QString("保存ED3位置%1数据失败").arg(data.position);
+            }
+        } else {
+            // 清空空位置的数据
+            if (m_database->deletePositionData(data.position, "ED3")) {
+                deletedCount++;
+            }
         }
     }
     
-    qCInfo(logData) << QString("ED3位置数据保存完成，共保存%1个位置").arg(savedCount);
+    qCInfo(logData) << QString("ED3位置数据保存完成 - 更新%1个位置，清空%2个位置").arg(savedCount).arg(deletedCount);
 }
 
 void MainWindow::loadPositionDataFromDatabase()
@@ -1292,4 +1493,618 @@ void MainWindow::loadTcpConfigFromDatabase()
     }
     
     qCInfo(logData) << "TCP配置加载完成";
+}
+
+// 处理ED2位置双击
+void MainWindow::onED2PositionDoubleClicked(int position)
+{
+    qCInfo(logData) << QString("ED2位置%1被双击，打开编辑对话框").arg(position);
+    
+    // 从数据库直接加载该位置的数据（包含status）
+    QList<PositionData> allPositions = m_database->loadPositionData("ED2");
+    PositionData currentData;
+    bool isNewPosition = true;  // 标记是否是新位置（空白位置）
+    
+    for (const PositionData &pos : allPositions) {
+        if (pos.position == position && !pos.isEmpty) {
+            currentData = pos;
+            isNewPosition = false;
+            break;
+        }
+    }
+    
+    // 如果数据库中没有，从可视化界面获取
+    if (isNewPosition) {
+        QList<PositionData> positionData = ui->ed2LineWidget->getPositionData();
+        if (position >= 0 && position < positionData.size() && !positionData[position].isEmpty) {
+            currentData = positionData[position];
+            isNewPosition = false;
+        }
+    }
+    
+    // 创建编辑对话框
+    PositionEditDialog dialog(this);
+    
+    // 获取所有车型名称
+    QStringList modelNames;
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    if (models.isEmpty()) {
+        QMessageBox::warning(this, "提示", "请先在车型管理中添加车型！");
+        return;
+    }
+    
+    for (const auto &model : models) {
+        modelNames.append(model.name);
+    }
+    dialog.setModelNames(modelNames);
+    
+    // 如果是新位置，不设置当前值；如果是已有位置，设置当前值
+    if (!isNewPosition) {
+        dialog.setCurrentModelName(currentData.modelType);
+        dialog.setCurrentStatus(currentData.status.isEmpty() ? "正常" : currentData.status);
+    } else {
+        dialog.setCurrentStatus("正常");  // 新位置默认状态为"正常"
+    }
+    
+    // 显示对话框
+    if (dialog.exec() == QDialog::Accepted) {
+        // 检查是否选择了清空
+        if (dialog.isClearSelected()) {
+            // 清空位置数据
+            if (!isNewPosition) {
+                // 清空可视化界面
+                ui->ed2LineWidget->clearPositionData(position);
+                
+                // 删除数据库中的位置数据
+                if (m_database->deletePositionData(position, "ED2")) {
+                    qCInfo(logData) << QString("ED2位置%1数据已从数据库删除").arg(position);
+                } else {
+                    qCWarning(logData) << QString("ED2位置%1数据删除失败").arg(position);
+                }
+                
+                // 左边可视化变化与右边表格记录无关，不删除表格记录
+                
+                statusBar()->showMessage(QString("ED2位置%1已清空").arg(position));
+                
+                // 检查出口位置（位置0）是否异常，如果是则立即取出
+                checkAndRemoveAbnormalExit("ED2");
+            } else {
+                QMessageBox::information(this, "提示", "该位置本来就是空的！");
+            }
+            return;
+        }
+        
+        QString newModelName = dialog.getSelectedModelName();
+        QString newStatus = dialog.getSelectedStatus();
+        
+        // 查找新车型的信息
+        ModelManager::ModelInfo newModelInfo;
+        bool foundModel = false;
+        for (const auto &model : models) {
+            if (model.name == newModelName) {
+                newModelInfo = model;
+                foundModel = true;
+                break;
+            }
+        }
+        
+        if (!foundModel) {
+            QMessageBox::warning(this, "错误", "未找到选中的车型信息！");
+            return;
+        }
+        
+        // 更新可视化界面
+        ui->ed2LineWidget->updatePositionData(position, newModelName, newModelInfo.quantity, newModelInfo.color, newStatus);
+        
+        // 更新或新增数据库位置数据
+        PositionData updatedData;
+        updatedData.position = position;
+        updatedData.modelType = newModelName;
+        updatedData.quantity = newModelInfo.quantity;
+        updatedData.color = newModelInfo.color;
+        updatedData.isEmpty = false;
+        updatedData.status = newStatus;
+        
+        if (m_database->savePositionData(updatedData, position, "ED2")) {
+            qCInfo(logData) << QString("ED2位置%1数据已保存到数据库").arg(position);
+        } else {
+            qCWarning(logData) << QString("ED2位置%1数据保存失败").arg(position);
+        }
+        
+        // 左边可视化变化与右边表格记录无关，不更新表格记录
+        
+        statusBar()->showMessage(QString("ED2位置%1已更新 - 车型:%2, 状态:%3")
+                                .arg(position)
+                                .arg(newModelName)
+                                .arg(newStatus));
+        
+        // 检查出口位置（位置0）是否异常，如果是则立即取出
+        checkAndRemoveAbnormalExit("ED2");
+    }
+}
+
+// 处理ED3位置双击
+void MainWindow::onED3PositionDoubleClicked(int position)
+{
+    qCInfo(logData) << QString("ED3位置%1被双击，打开编辑对话框").arg(position);
+    
+    // 从数据库直接加载该位置的数据（包含status）
+    QList<PositionData> allPositions = m_database->loadPositionData("ED3");
+    PositionData currentData;
+    bool isNewPosition = true;  // 标记是否是新位置（空白位置）
+    
+    for (const PositionData &pos : allPositions) {
+        if (pos.position == position && !pos.isEmpty) {
+            currentData = pos;
+            isNewPosition = false;
+            break;
+        }
+    }
+    
+    // 如果数据库中没有，从可视化界面获取
+    if (isNewPosition) {
+        QList<PositionData> positionData = ui->ed3LineWidget->getPositionData();
+        if (position >= 0 && position < positionData.size() && !positionData[position].isEmpty) {
+            currentData = positionData[position];
+            isNewPosition = false;
+        }
+    }
+    
+    // 创建编辑对话框
+    PositionEditDialog dialog(this);
+    
+    // 获取所有车型名称
+    QStringList modelNames;
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    if (models.isEmpty()) {
+        QMessageBox::warning(this, "提示", "请先在车型管理中添加车型！");
+        return;
+    }
+    
+    for (const auto &model : models) {
+        modelNames.append(model.name);
+    }
+    dialog.setModelNames(modelNames);
+    
+    // 如果是新位置，不设置当前值；如果是已有位置，设置当前值
+    if (!isNewPosition) {
+        dialog.setCurrentModelName(currentData.modelType);
+        dialog.setCurrentStatus(currentData.status.isEmpty() ? "正常" : currentData.status);
+    } else {
+        dialog.setCurrentStatus("正常");  // 新位置默认状态为"正常"
+    }
+    
+    // 显示对话框
+    if (dialog.exec() == QDialog::Accepted) {
+        // 检查是否选择了清空
+        if (dialog.isClearSelected()) {
+            // 清空位置数据
+            if (!isNewPosition) {
+                // 清空可视化界面
+                ui->ed3LineWidget->clearPositionData(position);
+                
+                // 删除数据库中的位置数据
+                if (m_database->deletePositionData(position, "ED3")) {
+                    qCInfo(logData) << QString("ED3位置%1数据已从数据库删除").arg(position);
+                } else {
+                    qCWarning(logData) << QString("ED3位置%1数据删除失败").arg(position);
+                }
+                
+                // 左边可视化变化与右边表格记录无关，不删除表格记录
+                
+                statusBar()->showMessage(QString("ED3位置%1已清空").arg(position));
+                
+                // 检查出口位置（位置0）是否异常，如果是则立即取出
+                checkAndRemoveAbnormalExit("ED3");
+            } else {
+                QMessageBox::information(this, "提示", "该位置本来就是空的！");
+            }
+            return;
+        }
+        
+        QString newModelName = dialog.getSelectedModelName();
+        QString newStatus = dialog.getSelectedStatus();
+        
+        // 查找新车型的信息
+        ModelManager::ModelInfo newModelInfo;
+        bool foundModel = false;
+        for (const auto &model : models) {
+            if (model.name == newModelName) {
+                newModelInfo = model;
+                foundModel = true;
+                break;
+            }
+        }
+        
+        if (!foundModel) {
+            QMessageBox::warning(this, "错误", "未找到选中的车型信息！");
+            return;
+        }
+        
+        // 更新可视化界面
+        ui->ed3LineWidget->updatePositionData(position, newModelName, newModelInfo.quantity, newModelInfo.color, newStatus);
+        
+        // 更新或新增数据库位置数据
+        PositionData updatedData;
+        updatedData.position = position;
+        updatedData.modelType = newModelName;
+        updatedData.quantity = newModelInfo.quantity;
+        updatedData.color = newModelInfo.color;
+        updatedData.isEmpty = false;
+        updatedData.status = newStatus;
+        
+        if (m_database->savePositionData(updatedData, position, "ED3")) {
+            qCInfo(logData) << QString("ED3位置%1数据已保存到数据库").arg(position);
+        } else {
+            qCWarning(logData) << QString("ED3位置%1数据保存失败").arg(position);
+        }
+        
+        // 左边可视化变化与右边表格记录无关，不更新表格记录
+        
+        statusBar()->showMessage(QString("ED3位置%1已更新 - 车型:%2, 状态:%3")
+                                .arg(position)
+                                .arg(newModelName)
+                                .arg(newStatus));
+        
+        // 检查出口位置（位置0）是否异常，如果是则立即取出
+        checkAndRemoveAbnormalExit("ED3");
+    }
+}
+
+// 更新表格中对应位置的记录
+void MainWindow::updateTableRecordForPosition(const QString &lineName, int position, const QString &oldModelName, 
+                                              const QString &newModelName, const QString &modelCode, int quantity, const QString &status)
+{
+    QTableWidget *table = (lineName == "ED2") ? ui->tableWidget_data : ui->tableWidget_ed3_data;
+    
+    // 从数据模型中找到对应位置的记录
+    DataModel *dataModel = (lineName == "ED2") ? m_dataModel : m_dataModelED3;
+    QString positionStr = QString("位置%1").arg(position);
+    
+    // 从数据模型中查找匹配的记录（位置和旧车型名称）
+    QList<DataModel::TrayRecord> allRecords = dataModel->getAllRecords();
+    int matchingRecordIndex = -1;
+    
+    // 优先查找手动操作的记录
+    for (int i = allRecords.size() - 1; i >= 0; --i) {
+        const DataModel::TrayRecord &record = allRecords[i];
+        // 匹配位置和旧车型名称，且是手动操作
+        if ((record.position == positionStr || record.position.contains(QString::number(position))) 
+            && record.modelType == oldModelName 
+            && record.operation.contains("手动")) {
+            matchingRecordIndex = i;
+            break;
+        }
+    }
+    
+    // 如果没找到手动操作的记录，查找"送入"或"投入"操作的记录
+    if (matchingRecordIndex < 0) {
+        for (int i = allRecords.size() - 1; i >= 0; --i) {
+            const DataModel::TrayRecord &record = allRecords[i];
+            // 匹配位置和旧车型名称，且是送入/投入操作
+            if ((record.position == positionStr || record.position == "入口" || record.position.contains(QString::number(position))) 
+                && record.modelType == oldModelName 
+                && (record.operation.contains("送入") || record.operation.contains("投入"))) {
+                matchingRecordIndex = i;
+                break;
+            }
+        }
+    }
+    
+    // 如果找到了匹配的记录，在表格中找到对应的行
+    if (matchingRecordIndex >= 0) {
+        const DataModel::TrayRecord &matchingRecord = allRecords[matchingRecordIndex];
+        
+        // 在表格中查找匹配的记录（通过记录时间匹配，因为时间应该是唯一的）
+        for (int row = table->rowCount() - 1; row >= 0; --row) {
+            QTableWidgetItem *timeItem = table->item(row, 0);  // 记录时间列
+            QTableWidgetItem *modelItem = table->item(row, 2);  // 车型名称列
+            
+            // 匹配记录时间和车型名称
+            if (timeItem && modelItem 
+                && timeItem->text() == matchingRecord.recordTime.toString("yyyy-MM-dd hh:mm:ss")
+                && modelItem->text() == oldModelName) {
+                // 更新车型代码
+                QTableWidgetItem *codeItem = table->item(row, 1);
+                if (codeItem) {
+                    codeItem->setText(modelCode);
+                }
+                
+                // 更新车型名称
+                if (modelItem) {
+                    modelItem->setText(newModelName);
+                }
+                
+                // 更新数量
+                QTableWidgetItem *quantityItem = table->item(row, 3);
+                if (quantityItem) {
+                    quantityItem->setText(QString::number(quantity));
+                }
+                
+                // 更新状态
+                QTableWidgetItem *statusItem = table->item(row, 4);
+                if (statusItem) {
+                    statusItem->setText(status);
+                    // 如果状态为异常，设置为红色背景
+                    if (status == "异常") {
+                        statusItem->setBackground(QColor("#ff6b6b"));
+                        statusItem->setForeground(QColor("white"));
+                    } else {
+                        // 正常状态：清除背景色和前景色，使用默认样式
+                        statusItem->setBackground(QBrush());
+                        statusItem->setForeground(QBrush());
+                    }
+                }
+                
+                qCInfo(logData) << QString("%1表格第%2行记录已更新 - 位置%3").arg(lineName).arg(row).arg(position);
+                return;
+            }
+        }
+    }
+    
+    // 如果没找到匹配的记录，尝试在表格中直接查找（通过车型名称和操作类型）
+    // 这种情况适用于TCP进入的记录，位置可能是"入口"而不是"位置X"
+    for (int row = table->rowCount() - 1; row >= 0; --row) {
+        QTableWidgetItem *modelItem = table->item(row, 2);  // 车型名称列
+        
+        // 匹配车型名称
+        if (modelItem && modelItem->text() == oldModelName) {
+            // 检查是否是入口操作（可能是TCP进入的记录）
+            // 对于入口位置（29），查找最近一条"进入"或"送入"的记录
+            if (position == 29) {
+                // 更新车型代码
+                QTableWidgetItem *codeItem = table->item(row, 1);
+                if (codeItem) {
+                    codeItem->setText(modelCode);
+                }
+                
+                // 更新车型名称
+                if (modelItem) {
+                    modelItem->setText(newModelName);
+                }
+                
+                // 更新数量
+                QTableWidgetItem *quantityItem = table->item(row, 3);
+                if (quantityItem) {
+                    quantityItem->setText(QString::number(quantity));
+                }
+                
+                // 更新状态
+                QTableWidgetItem *statusItem = table->item(row, 4);
+                if (statusItem) {
+                    statusItem->setText(status);
+                    // 如果状态为异常，设置为红色背景
+                    if (status == "异常") {
+                        statusItem->setBackground(QColor("#ff6b6b"));
+                        statusItem->setForeground(QColor("white"));
+                    } else {
+                        // 正常状态：清除背景色和前景色，使用默认样式
+                        statusItem->setBackground(QBrush());
+                        statusItem->setForeground(QBrush());
+                    }
+                }
+                
+                qCInfo(logData) << QString("%1表格第%2行记录已更新（通过直接查找入口记录） - 位置%3").arg(lineName).arg(row).arg(position);
+                return;
+            }
+        }
+    }
+    
+    // 如果还是没找到匹配的记录，记录警告
+    qCWarning(logData) << QString("%1表格中未找到位置%2的旧记录（车型:%3）进行更新").arg(lineName).arg(position).arg(oldModelName);
+}
+
+// 更新表格中最新一条记录的状态
+void MainWindow::updateTableRecordStatus(const QString &lineName, const QString &modelName, const QString &status)
+{
+    QTableWidget *table = (lineName == "ED2") ? ui->tableWidget_data : ui->tableWidget_ed3_data;
+    
+    // 查找表格中最新一条记录（最后一行）
+    if (table->rowCount() > 0) {
+        int lastRow = table->rowCount() - 1;
+        QTableWidgetItem *modelItem = table->item(lastRow, 2);  // 车型名称列
+        
+        // 如果最后一条记录的车型名称匹配，更新状态
+        if (modelItem && modelItem->text() == modelName) {
+            QTableWidgetItem *statusItem = table->item(lastRow, 4);
+            if (statusItem) {
+                statusItem->setText(status);
+                // 如果状态为异常，设置为红色背景
+                if (status == "异常") {
+                    statusItem->setBackground(QColor("#ff6b6b"));
+                    statusItem->setForeground(QColor("white"));
+                } else {
+                    // 正常状态：清除背景色和前景色，使用默认样式
+                    statusItem->setBackground(QBrush());
+                    statusItem->setForeground(QBrush());
+                }
+                qCInfo(logData) << QString("%1表格最后一行记录状态已更新为:%2").arg(lineName).arg(status);
+            }
+        }
+    }
+}
+
+// 更新数据库中的记录
+void MainWindow::updateTrayRecordInDatabase(const QString &lineName, int position, const QString &oldModelName, 
+                                            const QString &newModelName, const QString &modelCode, int quantity, const QString &status)
+{
+    // 从数据库加载记录，找到匹配的记录
+    QList<TrayRecord> records = m_database->loadTrayRecords(lineName);
+    
+    // 查找匹配的记录（通过位置和旧车型名称）
+    QString positionStr = QString("位置%1").arg(position);
+    for (TrayRecord &record : records) {
+        // 匹配位置和旧车型名称（优先匹配最近的手动操作记录）
+        if ((record.position == positionStr || record.position.contains(QString::number(position))) 
+            && record.modelType == oldModelName 
+            && (record.operation.contains("手动") || record.operation.contains("送入") || record.operation.contains("投入"))) {
+            
+            // 更新记录
+            record.modelType = newModelName;
+            record.modelCode = modelCode;
+            record.quantity = quantity;
+            record.status = status;
+            record.operation = "手动修改";
+            record.recordTime = QDateTime::currentDateTime();
+            
+            // 保存到数据库
+            if (m_database->updateTrayRecord(record.id, record, lineName)) {
+                qCInfo(logData) << QString("%1数据库记录ID %2已更新").arg(lineName).arg(record.id);
+            } else {
+                qCWarning(logData) << QString("%1数据库记录ID %2更新失败").arg(lineName).arg(record.id);
+            }
+            
+            return;
+        }
+    }
+    
+    // 如果没找到匹配的记录，记录警告
+    qCWarning(logData) << QString("%1数据库中未找到位置%2的旧记录（车型:%3）").arg(lineName).arg(position).arg(oldModelName);
+}
+
+// 删除表格中对应位置的记录
+void MainWindow::deleteTableRecordForPosition(const QString &lineName, int position, const QString &modelName)
+{
+    QTableWidget *table = (lineName == "ED2") ? ui->tableWidget_data : ui->tableWidget_ed3_data;
+    
+    // 从数据模型中找到对应位置的记录
+    DataModel *dataModel = (lineName == "ED2") ? m_dataModel : m_dataModelED3;
+    QString positionStr = QString("位置%1").arg(position);
+    
+    // 从数据模型中查找匹配的记录（位置和车型名称）
+    QList<DataModel::TrayRecord> allRecords = dataModel->getAllRecords();
+    int matchingRecordIndex = -1;
+    for (int i = allRecords.size() - 1; i >= 0; --i) {
+        const DataModel::TrayRecord &record = allRecords[i];
+        // 匹配位置和车型名称，且是手动操作
+        if ((record.position == positionStr || record.position.contains(QString::number(position))) 
+            && record.modelType == modelName 
+            && record.operation.contains("手动")) {
+            matchingRecordIndex = i;
+            break;
+        }
+    }
+    
+    // 如果找到了匹配的记录，在表格中找到对应的行
+    if (matchingRecordIndex >= 0) {
+        const DataModel::TrayRecord &matchingRecord = allRecords[matchingRecordIndex];
+        
+        // 在表格中查找匹配的记录（通过记录时间匹配）
+        for (int row = table->rowCount() - 1; row >= 0; --row) {
+            QTableWidgetItem *timeItem = table->item(row, 0);  // 记录时间列
+            QTableWidgetItem *modelItem = table->item(row, 2);  // 车型名称列
+            
+            // 匹配记录时间和车型名称
+            if (timeItem && modelItem 
+                && timeItem->text() == matchingRecord.recordTime.toString("yyyy-MM-dd hh:mm:ss")
+                && modelItem->text() == modelName) {
+                // 删除这一行
+                table->removeRow(row);
+                qCInfo(logData) << QString("%1表格第%2行记录已删除 - 位置%3, 车型:%4").arg(lineName).arg(row).arg(position).arg(modelName);
+                return;
+            }
+        }
+    }
+    
+    // 如果没找到匹配的记录，记录警告
+    qCWarning(logData) << QString("%1表格中未找到位置%2的记录（车型:%3）").arg(lineName).arg(position).arg(modelName);
+}
+
+// 删除数据库中的记录
+void MainWindow::deleteTrayRecordInDatabase(const QString &lineName, int position, const QString &modelName)
+{
+    // 从数据库加载记录，找到匹配的记录
+    QList<TrayRecord> records = m_database->loadTrayRecords(lineName);
+    
+    // 查找匹配的记录（通过位置和车型名称）
+    QString positionStr = QString("位置%1").arg(position);
+    for (const TrayRecord &record : records) {
+        // 匹配位置和车型名称（优先匹配最近的手动操作记录）
+        if ((record.position == positionStr || record.position.contains(QString::number(position))) 
+            && record.modelType == modelName 
+            && (record.operation.contains("手动") || record.operation.contains("送入") || record.operation.contains("投入"))) {
+            
+            // 删除数据库中的记录
+            if (m_database->deleteTrayRecord(record.id, lineName)) {
+                qCInfo(logData) << QString("%1数据库记录ID %2已删除").arg(lineName).arg(record.id);
+            } else {
+                qCWarning(logData) << QString("%1数据库记录ID %2删除失败").arg(lineName).arg(record.id);
+            }
+            
+            return;
+        }
+    }
+    
+    // 如果没找到匹配的记录，记录警告
+    qCWarning(logData) << QString("%1数据库中未找到位置%2的记录（车型:%3）").arg(lineName).arg(position).arg(modelName);
+}
+
+// 检查并移除异常状态的出口数据
+void MainWindow::checkAndRemoveAbnormalExit(const QString &lineName)
+{
+    ED2LineWidget *lineWidget = (lineName == "ED2") ? ui->ed2LineWidget : ui->ed3LineWidget;
+    
+    // 获取位置数据
+    QList<PositionData> positionData = lineWidget->getPositionData();
+    
+    // 检查出口位置（位置0）是否有数据且状态为异常
+    if (positionData.size() > 0 && !positionData[0].isEmpty && positionData[0].status == "异常") {
+        qCInfo(logData) << QString("%1出口位置（位置0）检测到异常状态，立即取出").arg(lineName);
+        
+        // 保存取出时的状态（在取出之前）
+        QString exitStatus = positionData[0].status;  // 应该是"异常"
+        if (lineName == "ED2") {
+            m_ed2ExitStatus = exitStatus;
+        } else {
+            m_ed3ExitStatus = exitStatus;
+        }
+        
+        // 取出出口数据
+        bool removed = lineWidget->removeDataAtExit();
+        
+        if (removed) {
+            qCInfo(logData) << QString("%1异常数据已从出口取出").arg(lineName);
+            
+            // 取出后，所有位置数据向前移动一个位置
+            moveAllPositionsForward(lineName);
+            
+            // 保存位置数据到数据库
+            if (lineName == "ED2") {
+                savePositionDataToDatabase();
+            } else {
+                saveED3PositionDataToDatabase();
+            }
+        }
+    }
+}
+
+// 移动所有位置数据向前一个位置（取出后调用）
+void MainWindow::moveAllPositionsForward(const QString &lineName)
+{
+    ED2LineWidget *lineWidget = (lineName == "ED2") ? ui->ed2LineWidget : ui->ed3LineWidget;
+    
+    // 由于removeDataAtExit已经清空了位置0，现在需要移动所有数据向前
+    // 获取当前位置数据（在removeDataAtExit之后，位置0已经是空的）
+    QList<PositionData> positionData = lineWidget->getPositionData();
+    
+    // 从位置0开始，将位置i+1的数据移动到位置i（位置1移到位置0，位置2移到位置1，...）
+    // 这实际上就是moveDataForward的逻辑，但我们需要手动实现，因为位置0已经被清空了
+    for (int i = 0; i < 29; ++i) {
+        if (i + 1 < positionData.size() && !positionData[i + 1].isEmpty) {
+            // 更新位置i的数据为位置i+1的数据（保留状态）
+            lineWidget->updatePositionData(i, 
+                                          positionData[i + 1].modelType,
+                                          positionData[i + 1].quantity,
+                                          positionData[i + 1].color,
+                                          positionData[i + 1].status.isEmpty() ? "正常" : positionData[i + 1].status);
+        } else {
+            // 如果位置i+1为空，清空位置i
+            lineWidget->clearPositionData(i);
+        }
+    }
+    
+    // 清空位置29（入口位置）
+    lineWidget->clearPositionData(29);
+    
+    qCInfo(logData) << QString("%1所有位置数据已向前移动一个位置").arg(lineName);
 }

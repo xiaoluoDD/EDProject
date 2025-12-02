@@ -23,12 +23,14 @@
 #include <QStringConverter>
 #include <QColorDialog>
 #include <QColor>
+#include <QBrush>
 #include <QTimer>
 #include "datamodel.h"
 #include "ed2linewidget.h"
 #include "modelmanager.h"
 #include "tcpclient.h"
 #include "database.h"
+#include "positioneditdialog.h"
 
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
@@ -51,12 +53,14 @@ private slots:
     void onRecordsCleared();
     void onRecordCountChanged(int count);
     void onED2DataExited(const QString &modelType, const QString &trayType);
+    void onED2PositionDoubleClicked(int position);  // ED2位置双击处理
     
     // ED3数据相关槽函数
     void onED3RecordAdded(const DataModel::TrayRecord &record);
     void onED3RecordsCleared();
     void onED3RecordCountChanged(int count);
     void onED3DataExited(const QString &modelType, const QString &trayType);
+    void onED3PositionDoubleClicked(int position);  // ED3位置双击处理
     void onAddModel();
     void onClearModels();
     void onColorPickerClicked();
@@ -104,6 +108,13 @@ private:
     void loadED3PositionDataFromDatabase();
     void saveTcpConfigToDatabase();
     void loadTcpConfigFromDatabase();
+    void updateTableRecordForPosition(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
+    void updateTableRecordStatus(const QString &lineName, const QString &modelName, const QString &status);
+    void updateTrayRecordInDatabase(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
+    void deleteTableRecordForPosition(const QString &lineName, int position, const QString &modelName);
+    void deleteTrayRecordInDatabase(const QString &lineName, int position, const QString &modelName);
+    void checkAndRemoveAbnormalExit(const QString &lineName);  // 检查并移除异常状态的出口数据
+    void moveAllPositionsForward(const QString &lineName);  // 移动所有位置数据向前一个位置
 
     // UI组件
     Ui::MainWindow *ui;
@@ -130,6 +141,10 @@ private:
     
     // 数据加载标志
     bool m_isLoadingData;
+    
+    // 取出时的状态信息（用于表格显示）
+    QString m_ed2ExitStatus;  // ED2取出时的状态
+    QString m_ed3ExitStatus;  // ED3取出时的状态
 };
 
 #endif // MAINWINDOW_H

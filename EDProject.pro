@@ -14,7 +14,8 @@ SOURCES += \
     logger.cpp \
     modelmanager.cpp \
     tcpclient.cpp \
-    database.cpp
+    database.cpp \
+    positioneditdialog.cpp
 
 # 头文件
 HEADERS += \
@@ -24,7 +25,8 @@ HEADERS += \
     logger.h \
     modelmanager.h \
     tcpclient.h \
-    database.h
+    database.h \
+    positioneditdialog.h
 
 # UI文件
 FORMS += \
