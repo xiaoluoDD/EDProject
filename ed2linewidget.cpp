@@ -159,6 +159,84 @@ bool ED2LineWidget::removeDataAtExit()
     }
 }
 
+bool ED2LineWidget::removeDataAtExitWithModelMatch(const QString &modelName)
+{
+    qCInfo(logED2) << QString("开始查找匹配车型 - 目标车型:%1").arg(modelName);
+    
+    // 从出口位置（位置0）开始，依次往回查找（向位置29方向）
+    // 跳过异常状态，找到第一个正常状态的车型位置（无论是否匹配）
+    int firstNormalPosition = -1;
+    for (int i = 0; i < 30; ++i) {
+        if (!m_positionData[i].isEmpty) {
+            // 检查状态：如果是异常，跳过继续查找
+            if (m_positionData[i].status == "异常") {
+                qCInfo(logED2) << QString("位置%1的车型%2状态为异常，跳过").arg(i).arg(m_positionData[i].modelType);
+                continue;
+            }
+            
+            // 找到第一个正常状态的车型位置（无论是否匹配）
+            firstNormalPosition = i;
+            qCInfo(logED2) << QString("找到第一个正常状态的车型 - 位置:%1, 车型:%2, 数量:%3")
+                           .arg(i).arg(m_positionData[i].modelType).arg(m_positionData[i].quantity);
+            break;
+        }
+    }
+    
+    // 如果没有找到正常状态的车型
+    if (firstNormalPosition == -1) {
+        qCWarning(logED2) << QString("未找到正常状态的车型 - 目标车型:%1").arg(modelName);
+        return false;
+    }
+    
+    // 检查第一个正常状态的车型是否匹配
+    bool isMatched = (m_positionData[firstNormalPosition].modelType == modelName);
+    
+    if (!isMatched) {
+        // 不匹配，返回false，让MainWindow弹窗提示
+        qCWarning(logED2) << QString("第一个正常状态的车型不匹配 - 位置:%1, 实际车型:%2, 目标车型:%3")
+                          .arg(firstNormalPosition).arg(m_positionData[firstNormalPosition].modelType).arg(modelName);
+        return false;
+    }
+    
+    // 匹配成功，先出掉匹配位置之前的所有异常车型（从位置0到firstNormalPosition-1）
+    for (int i = 0; i < firstNormalPosition; ++i) {
+        if (!m_positionData[i].isEmpty && m_positionData[i].status == "异常") {
+            QString modelType = m_positionData[i].modelType;
+            QString quantity = QString::number(m_positionData[i].quantity);
+            
+            qCInfo(logED2) << QString("先出掉异常车型 - 位置:%1, 车型:%2, 数量:%3")
+                           .arg(i).arg(modelType).arg(quantity);
+            
+            // 清空当前位置的数据（不向前移动）
+            m_positionData[i] = PositionData();
+            m_positionLabels[i]->setText("");
+            m_positionLabels[i]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
+            
+            // 发出数据退出信号（异常车型，传递"异常"状态）
+            emit dataExitedWithStatus(modelType, quantity, "异常");
+        }
+    }
+    
+    // 然后出掉匹配的正常车型
+    QString modelType = m_positionData[firstNormalPosition].modelType;
+    QString quantity = QString::number(m_positionData[firstNormalPosition].quantity);
+    
+    qCInfo(logED2) << QString("出掉匹配的正常车型 - 位置:%1, 车型:%2, 数量:%3")
+                   .arg(firstNormalPosition).arg(modelType).arg(quantity);
+    
+    // 清空匹配位置的数据（不向前移动）
+    m_positionData[firstNormalPosition] = PositionData();
+    m_positionLabels[firstNormalPosition]->setText("");
+    m_positionLabels[firstNormalPosition]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
+    
+    qCInfo(logED2) << QString("位置%1的数据已移除，不向前移动").arg(firstNormalPosition);
+    
+    // 发出数据退出信号（匹配的正常车型，传递"取出"状态）
+    emit dataExitedWithStatus(modelType, quantity, "取出");
+    
+    return true;
+}
+
 void ED2LineWidget::clearAllData()
 {
     for (int i = 0; i < 30; ++i) {

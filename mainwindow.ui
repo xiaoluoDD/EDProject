@@ -204,6 +204,63 @@
         </item>
        </layout>
       </widget>
+      <widget class="QWidget" name="tab_warehouse_area">
+       <attribute name="title">
+        <string>库区管理</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="verticalLayout_warehouse_tab">
+        <item>
+         <widget class="QGroupBox" name="groupBox_warehouse_list">
+          <property name="title">
+           <string>库存区列表</string>
+          </property>
+          <layout class="QVBoxLayout" name="verticalLayout_warehouse_list">
+           <item>
+            <widget class="QTableWidget" name="tableWidget_warehouse">
+             <property name="alternatingRowColors">
+              <bool>true</bool>
+             </property>
+             <property name="selectionBehavior">
+              <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+             </property>
+             <property name="sortingEnabled">
+              <bool>true</bool>
+             </property>
+             <attribute name="horizontalHeaderStretchLastSection">
+              <bool>true</bool>
+             </attribute>
+             <column>
+              <property name="text">
+               <string>车型代码</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>车型名称</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>数量</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>实托盘（个）</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>空托盘（个）</string>
+              </property>
+             </column>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+       </layout>
+      </widget>
       <widget class="QWidget" name="tab_model_management">
        <attribute name="title">
         <string>车型管理</string>

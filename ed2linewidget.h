@@ -19,8 +19,11 @@ public:
     // 添加新数据到入口（最右边）
     void addDataAtEntry(const QString &modelType, int quantity, const QString &color = "#4ECDC4");
     
-    // 移除出口数据（最左边）
+    // 移除出口数据（最左边）- 旧方法，保留兼容性
     bool removeDataAtExit();
+    
+    // 移除出口数据（带车型匹配）- 从出口依次往回查找匹配的车型
+    bool removeDataAtExitWithModelMatch(const QString &modelName);
     
     // 清空所有数据
     void clearAllData();
@@ -42,6 +45,7 @@ public:
 
 signals:
     void dataExited(const QString &modelType, const QString &trayType);
+    void dataExitedWithStatus(const QString &modelType, const QString &trayType, const QString &status);  // 带状态的退出信号
     void positionDoubleClicked(int position);  // 位置双击信号
 
 protected:

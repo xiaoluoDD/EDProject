@@ -38,6 +38,9 @@
 #include "database.h"
 #include "positioneditdialog.h"
 
+// 前向声明
+struct WarehouseArea;
+
 QT_BEGIN_NAMESPACE
 namespace Ui { class MainWindow; }
 QT_END_NAMESPACE
@@ -59,6 +62,7 @@ private slots:
     void onRecordsCleared();
     void onRecordCountChanged(int count);
     void onED2DataExited(const QString &modelType, const QString &trayType);
+    void onED2DataExitedWithStatus(const QString &modelType, const QString &trayType, const QString &status);  // ED2带状态的退出处理
     void onED2PositionDoubleClicked(int position);  // ED2位置双击处理
     
     // ED3数据相关槽函数
@@ -66,6 +70,7 @@ private slots:
     void onED3RecordsCleared();
     void onED3RecordCountChanged(int count);
     void onED3DataExited(const QString &modelType, const QString &trayType);
+    void onED3DataExitedWithStatus(const QString &modelType, const QString &trayType, const QString &status);  // ED3带状态的退出处理
     void onED3PositionDoubleClicked(int position);  // ED3位置双击处理
     void onAddModel();
     void onClearModels();
@@ -119,6 +124,11 @@ private:
     void loadED3PositionDataFromDatabase();
     void saveTcpConfigToDatabase();
     void loadTcpConfigFromDatabase();
+    void saveWarehouseAreaToDatabase(const WarehouseArea &warehouse);
+    void loadWarehouseAreasFromDatabase();
+    void addWarehouseTableRow(const WarehouseArea &warehouse);
+    void updateWarehouseTableRow(const WarehouseArea &warehouse);
+    void removeWarehouseTableRow(const QString &modelCode);
     void updateTableRecordForPosition(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
     void updateTableRecordStatus(const QString &lineName, const QString &modelName, const QString &status);
     void updateTrayRecordInDatabase(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);

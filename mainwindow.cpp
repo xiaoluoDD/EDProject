@@ -108,10 +108,12 @@ void MainWindow::setupConnections()
     
     // ED2线可视化连接
     connect(ui->ed2LineWidget, &ED2LineWidget::dataExited, this, &MainWindow::onED2DataExited);
+    connect(ui->ed2LineWidget, &ED2LineWidget::dataExitedWithStatus, this, &MainWindow::onED2DataExitedWithStatus);
     connect(ui->ed2LineWidget, &ED2LineWidget::positionDoubleClicked, this, &MainWindow::onED2PositionDoubleClicked);
     
     // ED3线可视化连接
     connect(ui->ed3LineWidget, &ED2LineWidget::dataExited, this, &MainWindow::onED3DataExited);
+    connect(ui->ed3LineWidget, &ED2LineWidget::dataExitedWithStatus, this, &MainWindow::onED3DataExitedWithStatus);
     connect(ui->ed3LineWidget, &ED2LineWidget::positionDoubleClicked, this, &MainWindow::onED3PositionDoubleClicked);
     
     // 车型管理连接
@@ -123,6 +125,31 @@ void MainWindow::setupConnections()
     connect(m_modelManager, &ModelManager::modelRemoved, this, &MainWindow::onModelRemoved);
     connect(m_modelManager, &ModelManager::modelUpdated, this, &MainWindow::onModelUpdated);
     connect(m_modelManager, &ModelManager::modelsCleared, this, &MainWindow::onModelsCleared);
+    
+    // 库区管理连接 - 连接库区表格编辑信号，实现自动保存
+    connect(ui->tableWidget_warehouse, &QTableWidget::cellChanged, this, [this](int row, int column) {
+        if (column == 2 || column == 3 || column == 4) {  // 数量、实托盘或空托盘列
+            QTableWidgetItem *codeItem = ui->tableWidget_warehouse->item(row, 0);
+            QTableWidgetItem *nameItem = ui->tableWidget_warehouse->item(row, 1);
+            QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(row, 2);
+            QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(row, 3);
+            QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(row, 4);
+            
+            if (codeItem && nameItem && quantityItem && fullTrayItem && emptyTrayItem) {
+                WarehouseArea warehouse;
+                warehouse.modelCode = codeItem->text();
+                warehouse.modelName = nameItem->text();
+                warehouse.quantity = quantityItem->text().toInt();
+                warehouse.fullTrayCount = fullTrayItem->text().toInt();
+                warehouse.emptyTrayCount = emptyTrayItem->text().toInt();
+                
+                saveWarehouseAreaToDatabase(warehouse);
+                qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 数量:%2, 实托盘:%3, 空托盘:%4")
+                               .arg(warehouse.modelCode).arg(warehouse.quantity)
+                               .arg(warehouse.fullTrayCount).arg(warehouse.emptyTrayCount);
+            }
+        }
+    });
     
     // 回车键添加记录
     // 车型下拉框连接已移除（UI元素已删除）
@@ -171,6 +198,23 @@ void MainWindow::setupTable()
     QStringList modelHeaders;
     modelHeaders << "车型代码" << "车型名称" << "数量";
     ui->tableWidget_models->setHorizontalHeaderLabels(modelHeaders);
+    
+    // 设置库区管理表格属性
+    ui->tableWidget_warehouse->setAlternatingRowColors(true);
+    ui->tableWidget_warehouse->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tableWidget_warehouse->setSortingEnabled(true);
+    
+    // 设置库区管理表头
+    QStringList warehouseHeaders;
+    warehouseHeaders << "车型代码" << "车型名称" << "数量" << "实托盘（个）" << "空托盘（个）";
+    ui->tableWidget_warehouse->setHorizontalHeaderLabels(warehouseHeaders);
+    
+    // 设置库区表格列宽
+    ui->tableWidget_warehouse->setColumnWidth(0, 150); // 车型代码
+    ui->tableWidget_warehouse->setColumnWidth(1, 200); // 车型名称
+    ui->tableWidget_warehouse->setColumnWidth(2, 100); // 数量
+    ui->tableWidget_warehouse->setColumnWidth(3, 120); // 实托盘（个）
+    ui->tableWidget_warehouse->setColumnWidth(4, 120); // 空托盘（个）
     
     // 初始化车型下拉框
     updateModelComboBox();
@@ -498,6 +542,34 @@ void MainWindow::onED3DataExited(const QString &modelType, const QString &quanti
     statusBar()->showMessage(QString("ED3线物品取出: %1 - 数量: %2").arg(modelType).arg(quantity));
 }
 
+void MainWindow::onED3DataExitedWithStatus(const QString &modelType, const QString &quantity, const QString &status)
+{
+    qCInfo(logED2) << QString("ED3线数据退出（带状态） - 车型:%1, 数量:%2, 状态:%3").arg(modelType).arg(quantity).arg(status);
+    
+    // 保存退出状态（用于后续表格显示）
+    m_ed3ExitStatus = status;
+    
+    // 创建取出记录
+    DataModel::TrayRecord exitRecord;
+    exitRecord.recordTime = QDateTime::currentDateTime();
+    exitRecord.lineName = "ED3生产线";
+    exitRecord.position = "出口";
+    exitRecord.trayType = "满托盘";
+    exitRecord.modelType = modelType;
+    exitRecord.operation = "物品取出";
+    
+    // 添加到ED3数据模型
+    m_dataModelED3->addRecord(exitRecord);
+    qCInfo(logData) << QString("已添加ED3取出记录 - 车型: %1, 状态: %2").arg(modelType).arg(status);
+    
+    // 保存ED3位置数据到数据库
+    saveED3PositionDataToDatabase();
+    
+    // 更新状态栏
+    QString statusText = (status == "异常") ? "异常取出" : "正常取出";
+    statusBar()->showMessage(QString("ED3线物品%1: %2 - 数量: %3").arg(statusText).arg(modelType).arg(quantity));
+}
+
 void MainWindow::onED2DataExited(const QString &modelType, const QString &quantity)
 {
     qCInfo(logED2) << QString("ED2线数据退出 - 车型:%1, 数量:%2").arg(modelType).arg(quantity);
@@ -532,6 +604,34 @@ void MainWindow::onED2DataExited(const QString &modelType, const QString &quanti
     
     // 更新状态栏
     statusBar()->showMessage(QString("ED2线物品取出: %1 - 数量: %2").arg(modelType).arg(quantity));
+}
+
+void MainWindow::onED2DataExitedWithStatus(const QString &modelType, const QString &quantity, const QString &status)
+{
+    qCInfo(logED2) << QString("ED2线数据退出（带状态） - 车型:%1, 数量:%2, 状态:%3").arg(modelType).arg(quantity).arg(status);
+    
+    // 保存退出状态（用于后续表格显示）
+    m_ed2ExitStatus = status;
+    
+    // 创建ED2取出记录
+    DataModel::TrayRecord exitRecord;
+    exitRecord.recordTime = QDateTime::currentDateTime();
+    exitRecord.lineName = "ED2生产线";
+    exitRecord.position = "出口";
+    exitRecord.trayType = "满托盘";
+    exitRecord.modelType = modelType;
+    exitRecord.operation = "物品取出";
+    
+    // 添加到ED2数据模型
+    m_dataModel->addRecord(exitRecord);
+    qCInfo(logData) << QString("已添加ED2取出记录 - 车型: %1, 状态: %2").arg(modelType).arg(status);
+    
+    // 保存位置数据到数据库
+    savePositionDataToDatabase();
+    
+    // 更新状态栏
+    QString statusText = (status == "异常") ? "异常取出" : "正常取出";
+    statusBar()->showMessage(QString("ED2线物品%1: %2 - 数量: %3").arg(statusText).arg(modelType).arg(quantity));
 }
 
 void MainWindow::addTableRow(const DataModel::TrayRecord &record)
@@ -947,6 +1047,18 @@ void MainWindow::onModelAdded(const ModelManager::ModelInfo &model)
     if (!m_isLoadingData) {
         addModelTableRow(model);
         saveModelInfoToDatabase(model);
+        
+                // 同时添加到库存区
+        WarehouseArea warehouse;
+        warehouse.modelCode = model.code;
+        warehouse.modelName = model.name;
+        warehouse.quantity = 0;
+        warehouse.fullTrayCount = 0;
+        warehouse.emptyTrayCount = 0;
+        
+        addWarehouseTableRow(warehouse);
+        saveWarehouseAreaToDatabase(warehouse);
+        qCInfo(logData) << QString("车型已添加到库存区 - 代码:%1, 名称:%2").arg(model.code).arg(model.name);
     }
 }
 
@@ -955,6 +1067,10 @@ void MainWindow::onModelRemoved(const QString &code)
     qCInfo(logData) << QString("车型已移除 - 代码:%1").arg(code);
     updateModelComboBox();
     removeModelTableRow(code);
+    
+    // 同时从库存区删除
+    removeWarehouseTableRow(code);
+    m_database->deleteWarehouseArea(code);
     
     // 从数据库删除
     if (m_database->deleteModelInfo(code)) {
@@ -968,6 +1084,30 @@ void MainWindow::onModelUpdated(const ModelManager::ModelInfo &model)
 {
     qCInfo(logData) << QString("车型已更新 - 代码:%1, 名称:%2").arg(model.code).arg(model.name);
     updateModelTableRow(model);
+    
+    // 同时更新库存区的车型名称
+    for (int i = 0; i < ui->tableWidget_warehouse->rowCount(); ++i) {
+        QTableWidgetItem *codeItem = ui->tableWidget_warehouse->item(i, 0);
+        if (codeItem && codeItem->text() == model.code) {
+            QTableWidgetItem *nameItem = ui->tableWidget_warehouse->item(i, 1);
+            if (nameItem) {
+                nameItem->setText(model.name);
+                
+                // 更新数据库
+                WarehouseArea warehouse;
+                warehouse.modelCode = model.code;
+                warehouse.modelName = model.name;
+                QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 2);
+                QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(i, 3);
+                QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(i, 4);
+                warehouse.quantity = quantityItem ? quantityItem->text().toInt() : 0;
+                warehouse.fullTrayCount = fullTrayItem ? fullTrayItem->text().toInt() : 0;
+                warehouse.emptyTrayCount = emptyTrayItem ? emptyTrayItem->text().toInt() : 0;
+                saveWarehouseAreaToDatabase(warehouse);
+            }
+            break;
+        }
+    }
 }
 
 void MainWindow::onModelsCleared()
@@ -1287,26 +1427,107 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
                     .arg(status1, 2, 16, QChar('0')).arg(value1).arg(value2)
                     .arg(status2, 2, 16, QChar('0')).arg(value3).arg(value4);
     
-    // 优先处理出口操作（第6字节为01）
+    // 优先处理出口操作（第6字节为01 - 空托送出）
     if (status2 == 0x01) {
-        qCInfo(logData) << "检测到出口操作，取出最靠近出口的物品";
+        qCInfo(logData) << "检测到出口操作（空托送出），查找匹配的车型";
         
-        // 从ED2和ED3可视化界面取出最靠近出口的物品
-        bool ed2Removed = ui->ed2LineWidget->removeDataAtExit();
-        bool ed3Removed = ui->ed3LineWidget->removeDataAtExit();
+        // 获取车型代码（value3是空托盘相关的车型代码）
+        QString modelCode = QString::number(value3);
         
-        if (ed2Removed || ed3Removed) {
-            qCInfo(logData) << "物品已从出口取出";
+        // 检查车型代码是否绑定
+        if (m_modelManager->hasModel(modelCode)) {
+            // 车型已绑定，获取车型信息
+            ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCode);
+            QString modelName = modelInfo.name;
+            
+            qCInfo(logData) << QString("出口操作 - 车型代码:%1, 车型名称:%2").arg(modelCode).arg(modelName);
+            
+            // 从ED2和ED3可视化界面查找并取出匹配的车型
+            bool ed2Removed = ui->ed2LineWidget->removeDataAtExitWithModelMatch(modelName);
+            bool ed3Removed = ui->ed3LineWidget->removeDataAtExitWithModelMatch(modelName);
+            
+            if (ed2Removed || ed3Removed) {
+                qCInfo(logData) << QString("车型%1已从出口取出").arg(modelName);
+            } else {
+                // 匹配失败，弹窗提示
+                QString message = QString("出口操作失败！\n\n未找到匹配的车型。\n\n车型代码: %1\n车型名称: %2\n\n请检查生产线上的车型是否正确。").arg(modelCode).arg(modelName);
+                QMessageBox::warning(this, "出口操作失败", message);
+                qCWarning(logData) << QString("出口操作失败 - 未找到匹配的车型，车型代码:%1, 车型名称:%2").arg(modelCode).arg(modelName);
+            }
         } else {
-            qCWarning(logData) << "没有物品可以取出";
+            // 车型未绑定，弹窗提示
+            QString message = QString("车型代码未绑定！\n\n车型代码: %1 (十进制)\n请先在车型管理中添加此车型代码").arg(value3);
+            QMessageBox::warning(this, "车型未绑定", message);
+            qCWarning(logData) << QString("出口操作 - 车型代码未绑定，代码: %1").arg(value3);
         }
         
         // 出口操作时不处理入口操作
         return;
     }
     
-    // 处理状态1的数据（满托盘相关）
-    if (status1 != 0x00) {
+    // 处理满托送出操作（状态1为0x04）
+    if (status1 == 0x04) {
+        qCInfo(logData) << "检测到出口操作（满托送出），查找匹配的车型";
+        
+        // 获取车型代码（value1是满托盘相关的车型代码）
+        QString modelCode = QString::number(value1);
+        
+        // 检查车型代码是否绑定
+        if (m_modelManager->hasModel(modelCode)) {
+            // 车型已绑定，获取车型信息
+            ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCode);
+            QString modelName = modelInfo.name;
+            
+            qCInfo(logData) << QString("出口操作（满托送出）- 车型代码:%1, 车型名称:%2").arg(modelCode).arg(modelName);
+            
+            // 从ED2和ED3可视化界面查找并取出匹配的车型
+            bool ed2Removed = ui->ed2LineWidget->removeDataAtExitWithModelMatch(modelName);
+            bool ed3Removed = ui->ed3LineWidget->removeDataAtExitWithModelMatch(modelName);
+            
+            if (ed2Removed || ed3Removed) {
+                qCInfo(logData) << QString("车型%1已从出口取出").arg(modelName);
+                
+                // 创建ED2和ED3的记录
+                DataModel::TrayRecord record1;
+                record1.recordTime = QDateTime::fromString(timestamp, "yyyy-MM-dd hh:mm:ss");
+                record1.lineName = "ED2生产线";
+                record1.position = "出口";
+                record1.trayType = "满托盘";
+                record1.modelType = modelName;
+                record1.operation = "满托送出";
+                
+                DataModel::TrayRecord record1ED3;
+                record1ED3.recordTime = QDateTime::fromString(timestamp, "yyyy-MM-dd hh:mm:ss");
+                record1ED3.lineName = "ED3生产线";
+                record1ED3.position = "出口";
+                record1ED3.trayType = "满托盘";
+                record1ED3.modelType = modelName;
+                record1ED3.operation = "满托送出";
+                
+                // 同时添加到ED2和ED3数据模型
+                m_dataModel->addRecord(record1);
+                m_dataModelED3->addRecord(record1ED3);
+                
+                qCInfo(logData) << QString("已添加满托送出记录 - ED2和ED3 - 车型: %1").arg(modelName);
+            } else {
+                // 匹配失败，弹窗提示
+                QString message = QString("出口操作失败！\n\n未找到匹配的车型。\n\n车型代码: %1\n车型名称: %2\n\n请检查生产线上的车型是否正确。").arg(modelCode).arg(modelName);
+                QMessageBox::warning(this, "出口操作失败", message);
+                qCWarning(logData) << QString("出口操作失败 - 未找到匹配的车型，车型代码:%1, 车型名称:%2").arg(modelCode).arg(modelName);
+            }
+        } else {
+            // 车型未绑定，弹窗提示
+            QString message = QString("车型代码未绑定！\n\n车型代码: %1 (十进制)\n请先在车型管理中添加此车型代码").arg(value1);
+            QMessageBox::warning(this, "车型未绑定", message);
+            qCWarning(logData) << QString("出口操作（满托送出）- 车型代码未绑定，代码: %1").arg(value1);
+        }
+        
+        // 满托送出操作时不处理入口操作
+        return;
+    }
+    
+    // 处理状态1的数据（满托盘相关，但不包括0x04，因为0x04已经在上面处理了）
+    if (status1 != 0x00 && status1 != 0x04) {
         QString statusDesc1;
         QString trayType1;
         QString position1;
@@ -1316,11 +1537,6 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
                 statusDesc1 = "满托送入";
                 trayType1 = "满托盘";
                 position1 = "入口";
-                break;
-            case 0x04:
-                statusDesc1 = "满托送出";
-                trayType1 = "满托盘";
-                position1 = "出口";
                 break;
             default:
                 statusDesc1 = QString("未知状态(0x%1)").arg(status1, 2, 16, QChar('0'));
@@ -1535,6 +1751,9 @@ void MainWindow::loadDataFromDatabase()
     
     // 加载TCP配置
     loadTcpConfigFromDatabase();
+    
+    // 加载库区数据
+    loadWarehouseAreasFromDatabase();
     
     // 重置加载数据标志
     m_isLoadingData = false;
@@ -2421,4 +2640,94 @@ void MainWindow::moveAllPositionsForward(const QString &lineName)
     lineWidget->clearPositionData(29);
     
     qCInfo(logData) << QString("%1所有位置数据已向前移动一个位置").arg(lineName);
+}
+
+// 库区管理相关方法实现
+void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
+{
+    int row = ui->tableWidget_warehouse->rowCount();
+    ui->tableWidget_warehouse->insertRow(row);
+    
+    // 车型代码
+    ui->tableWidget_warehouse->setItem(row, 0, new QTableWidgetItem(warehouse.modelCode));
+    
+    // 车型名称
+    ui->tableWidget_warehouse->setItem(row, 1, new QTableWidgetItem(warehouse.modelName));
+    
+    // 数量 - 可编辑
+    QTableWidgetItem *quantityItem = new QTableWidgetItem(QString::number(warehouse.quantity));
+    quantityItem->setFlags(quantityItem->flags() | Qt::ItemIsEditable);
+    ui->tableWidget_warehouse->setItem(row, 2, quantityItem);
+    
+    // 实托盘（个）- 可编辑
+    QTableWidgetItem *fullTrayItem = new QTableWidgetItem(QString::number(warehouse.fullTrayCount));
+    fullTrayItem->setFlags(fullTrayItem->flags() | Qt::ItemIsEditable);
+    ui->tableWidget_warehouse->setItem(row, 3, fullTrayItem);
+    
+    // 空托盘（个）- 可编辑
+    QTableWidgetItem *emptyTrayItem = new QTableWidgetItem(QString::number(warehouse.emptyTrayCount));
+    emptyTrayItem->setFlags(emptyTrayItem->flags() | Qt::ItemIsEditable);
+    ui->tableWidget_warehouse->setItem(row, 4, emptyTrayItem);
+}
+
+void MainWindow::updateWarehouseTableRow(const WarehouseArea &warehouse)
+{
+    for (int i = 0; i < ui->tableWidget_warehouse->rowCount(); ++i) {
+        QTableWidgetItem *item = ui->tableWidget_warehouse->item(i, 0);
+        if (item && item->text() == warehouse.modelCode) {
+            // 更新车型名称
+            ui->tableWidget_warehouse->setItem(i, 1, new QTableWidgetItem(warehouse.modelName));
+            // 更新数量
+            QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 2);
+            if (quantityItem) {
+                quantityItem->setText(QString::number(warehouse.quantity));
+            }
+            // 更新实托盘数量
+            QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(i, 3);
+            if (fullTrayItem) {
+                fullTrayItem->setText(QString::number(warehouse.fullTrayCount));
+            }
+            // 更新空托盘数量
+            QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(i, 4);
+            if (emptyTrayItem) {
+                emptyTrayItem->setText(QString::number(warehouse.emptyTrayCount));
+            }
+            break;
+        }
+    }
+}
+
+void MainWindow::removeWarehouseTableRow(const QString &modelCode)
+{
+    for (int i = 0; i < ui->tableWidget_warehouse->rowCount(); ++i) {
+        QTableWidgetItem *item = ui->tableWidget_warehouse->item(i, 0);
+        if (item && item->text() == modelCode) {
+            ui->tableWidget_warehouse->removeRow(i);
+            break;
+        }
+    }
+}
+
+void MainWindow::saveWarehouseAreaToDatabase(const WarehouseArea &warehouse)
+{
+    if (m_database->saveWarehouseArea(warehouse)) {
+        qCInfo(logData) << QString("库区数据已保存 - 车型代码:%1, 车型名称:%2, 数量:%3, 实托盘:%4, 空托盘:%5")
+                        .arg(warehouse.modelCode).arg(warehouse.modelName)
+                        .arg(warehouse.quantity).arg(warehouse.fullTrayCount).arg(warehouse.emptyTrayCount);
+    } else {
+        qCWarning(logData) << "库区数据保存失败";
+    }
+}
+
+void MainWindow::loadWarehouseAreasFromDatabase()
+{
+    qCInfo(logData) << "从数据库加载库区数据";
+    
+    QList<WarehouseArea> warehouses = m_database->loadWarehouseAreas();
+    
+    for (const WarehouseArea &warehouse : warehouses) {
+        addWarehouseTableRow(warehouse);
+    }
+    
+    qCInfo(logData) << QString("加载了%1条库区数据").arg(warehouses.size());
 }
