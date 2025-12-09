@@ -14,6 +14,7 @@ SOURCES += \
     logger.cpp \
     modelmanager.cpp \
     tcpclient.cpp \
+    tcpworkerthread.cpp \
     database.cpp \
     positioneditdialog.cpp
 
@@ -25,6 +26,7 @@ HEADERS += \
     logger.h \
     modelmanager.h \
     tcpclient.h \
+    tcpworkerthread.h \
     database.h \
     positioneditdialog.h
 

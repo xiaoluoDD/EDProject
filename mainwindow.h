@@ -35,6 +35,7 @@
 #include "ed2linewidget.h"
 #include "modelmanager.h"
 #include "tcpclient.h"
+#include "tcpworkerthread.h"
 #include "database.h"
 #include "positioneditdialog.h"
 
@@ -83,6 +84,8 @@ private slots:
     void onDisconnectFromServer();
     void onSaveTcpConfig();
     void onDeleteRecordsBeforeDate();
+    void onEditWarehouseClicked();  // 修改数量按钮点击
+    void onChangePasswordClicked();  // 修改密码按钮点击
     void onTcpConnected();
     void onTcpDisconnected();
     void onTcpDataReceived(const QByteArray &data);
@@ -90,6 +93,8 @@ private slots:
     void onTcpHeartbeatReceived();
     void onTcpDataParsed(unsigned char status1, unsigned int value1, unsigned int value2,
                         unsigned char status2, unsigned int value3, unsigned int value4, const QString &timestamp);
+    void onConnectionStatusReceived(bool isConnected);
+    void onLastHeartbeatReceived(const QDateTime &lastHeartbeat);
     
     // 表格筛选相关槽函数
     void onTableHeaderClicked(int column);
@@ -130,6 +135,12 @@ private:
     void updateWarehouseTableRow(const WarehouseArea &warehouse);
     void removeWarehouseTableRow(const QString &modelCode);
     void updateWarehouseOnExit(const QString &modelName, int trayCount = 1);  // 取出时更新库区数据
+    void loadPasswordFromDatabase();  // 从数据库加载密码
+    QString getWarehousePassword();  // 获取库区管理密码
+    void setupAgtSlotTable();  // 设置AGT滑槽记录表格
+    void loadAgtSlotRecordsFromDatabase();  // 从数据库加载AGT滑槽记录
+    void addAgtSlotRecordToTable(const AgtSlotRecord &record);  // 添加AGT滑槽记录到表格
+    void saveAgtSlotRecordToDatabase(const AgtSlotRecord &record);  // 保存AGT滑槽记录到数据库
     void updateTableRecordForPosition(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
     void updateTableRecordStatus(const QString &lineName, const QString &modelName, const QString &status);
     void updateTrayRecordInDatabase(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
@@ -157,7 +168,7 @@ private:
     ModelManager *m_modelManager;
     
     // TCP客户端
-    TcpClient *m_tcpClient;
+    TcpWorkerThread *m_tcpWorkerThread;  // TCP工作线程
     
     // 数据库
     Database *m_database;
@@ -181,6 +192,18 @@ private:
     // 表格筛选相关
     QMap<int, QString> m_ed2Filters;  // ED2表格的筛选条件（列索引 -> 筛选值）
     QMap<int, QString> m_ed3Filters;  // ED3表格的筛选条件（列索引 -> 筛选值）
+    
+    // 库区管理编辑权限
+    bool m_warehouseEditEnabled;  // 库区表格是否可编辑
+    QString m_warehousePassword;  // 库区管理密码（从数据库加载，用户设置的密码）
+    static const QString DEFAULT_WAREHOUSE_PASSWORD;  // 默认密码（底层不可修改）
+    void setWarehouseTableEditable(bool editable);  // 设置库区表格是否可编辑
+    void onTabChanged(int index);  // 标签页切换事件
+    bool validateWarehousePassword(const QString &password);  // 验证密码（接受默认密码或用户设置的密码）
+    
+    // TCP连接状态缓存（用于快速查询，避免跨线程调用）
+    bool m_tcpConnected;
+    QDateTime m_lastHeartbeat;
 };
 
 #endif // MAINWINDOW_H

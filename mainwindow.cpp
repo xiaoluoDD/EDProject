@@ -5,6 +5,11 @@
 #include <QMenu>
 #include <QCursor>
 #include <QPoint>
+#include <QInputDialog>
+#include <QLineEdit>
+
+// 定义默认密码常量（底层不可修改密码）
+const QString MainWindow::DEFAULT_WAREHOUSE_PASSWORD = "666888";
 
 MainWindow::MainWindow(QWidget *parent)
     : QMainWindow(parent)
@@ -12,12 +17,14 @@ MainWindow::MainWindow(QWidget *parent)
     , m_dataModel(new DataModel(this))
     , m_dataModelED3(new DataModel(this))
     , m_modelManager(new ModelManager(this))
-    , m_tcpClient(new TcpClient(this))
+    , m_tcpWorkerThread(new TcpWorkerThread(this))
     , m_database(new Database(this))
     , m_totalRecords(0)
     , m_totalRecordsED3(0)
     , m_selectedColor("#4ECDC4")
     , m_isLoadingData(false)
+    , m_warehouseEditEnabled(false)
+    , m_tcpConnected(false)
 {
     qCInfo(logUI) << "MainWindow构造函数开始";
     
@@ -126,8 +133,13 @@ void MainWindow::setupConnections()
     connect(m_modelManager, &ModelManager::modelUpdated, this, &MainWindow::onModelUpdated);
     connect(m_modelManager, &ModelManager::modelsCleared, this, &MainWindow::onModelsCleared);
     
-    // 库区管理连接 - 连接库区表格编辑信号，实现自动保存
+    // 库区管理连接 - 连接库区表格编辑信号，实现自动保存（只有在编辑权限开启时才保存）
     connect(ui->tableWidget_warehouse, &QTableWidget::cellChanged, this, [this](int row, int column) {
+        // 只有在编辑权限开启时才保存
+        if (!m_warehouseEditEnabled) {
+            return;
+        }
+        
         if (column == 2 || column == 3 || column == 4) {  // 数量、实托盘或空托盘列
             QTableWidgetItem *codeItem = ui->tableWidget_warehouse->item(row, 0);
             QTableWidgetItem *nameItem = ui->tableWidget_warehouse->item(row, 1);
@@ -159,12 +171,25 @@ void MainWindow::setupConnections()
     connect(ui->pushButton_disconnect, &QPushButton::clicked, this, &MainWindow::onDisconnectFromServer);
     connect(ui->pushButton_save_tcp_config, &QPushButton::clicked, this, &MainWindow::onSaveTcpConfig);
     connect(ui->pushButton_delete_records, &QPushButton::clicked, this, &MainWindow::onDeleteRecordsBeforeDate);
-    connect(m_tcpClient, &TcpClient::connected, this, &MainWindow::onTcpConnected);
-    connect(m_tcpClient, &TcpClient::disconnected, this, &MainWindow::onTcpDisconnected);
-    connect(m_tcpClient, &TcpClient::dataReceived, this, &MainWindow::onTcpDataReceived);
-    connect(m_tcpClient, &TcpClient::errorOccurred, this, &MainWindow::onTcpError);
-    connect(m_tcpClient, &TcpClient::heartbeatReceived, this, &MainWindow::onTcpHeartbeatReceived);
-    connect(m_tcpClient, &TcpClient::dataParsed, this, &MainWindow::onTcpDataParsed);
+    connect(ui->pushButton_edit_warehouse, &QPushButton::clicked, this, &MainWindow::onEditWarehouseClicked);
+    connect(ui->pushButton_change_password, &QPushButton::clicked, this, &MainWindow::onChangePasswordClicked);
+    
+    // TCP工作线程信号连接
+    connect(m_tcpWorkerThread, &TcpWorkerThread::connected, this, &MainWindow::onTcpConnected);
+    connect(m_tcpWorkerThread, &TcpWorkerThread::disconnected, this, &MainWindow::onTcpDisconnected);
+    connect(m_tcpWorkerThread, &TcpWorkerThread::dataReceived, this, &MainWindow::onTcpDataReceived);
+    connect(m_tcpWorkerThread, &TcpWorkerThread::errorOccurred, this, &MainWindow::onTcpError);
+    connect(m_tcpWorkerThread, &TcpWorkerThread::heartbeatReceived, this, &MainWindow::onTcpHeartbeatReceived);
+    connect(m_tcpWorkerThread, &TcpWorkerThread::dataParsed, this, &MainWindow::onTcpDataParsed);
+    connect(m_tcpWorkerThread, &TcpWorkerThread::connectionStatusReceived, this, &MainWindow::onConnectionStatusReceived);
+    connect(m_tcpWorkerThread, &TcpWorkerThread::lastHeartbeatReceived, this, &MainWindow::onLastHeartbeatReceived);
+    
+    // 启动TCP工作线程
+    m_tcpWorkerThread->start();
+    qCInfo(logData) << "TCP工作线程已启动";
+    
+    // 库区管理标签页切换事件
+    connect(ui->tabWidget, &QTabWidget::currentChanged, this, &MainWindow::onTabChanged);
 }
 
 void MainWindow::setupTable()
@@ -215,6 +240,12 @@ void MainWindow::setupTable()
     ui->tableWidget_warehouse->setColumnWidth(2, 100); // 数量
     ui->tableWidget_warehouse->setColumnWidth(3, 120); // 实托盘（个）
     ui->tableWidget_warehouse->setColumnWidth(4, 120); // 空托盘（个）
+    
+    // 初始化库区表格为不可编辑
+    setWarehouseTableEditable(false);
+    
+    // 设置AGT滑槽记录表格
+    setupAgtSlotTable();
     
     // 初始化车型下拉框
     updateModelComboBox();
@@ -1250,20 +1281,15 @@ void MainWindow::onConnectToServer()
     ui->pushButton_disconnect->setEnabled(true);
     
     // 尝试连接
-    if (m_tcpClient->connectToServer(ipAddress, port)) {
-        qCInfo(logData) << QString("正在连接到服务器 %1:%2...").arg(ipAddress).arg(port);
-    } else {
-        // 连接失败，恢复按钮状态
-        ui->pushButton_connect->setEnabled(true);
-        ui->pushButton_disconnect->setEnabled(false);
-        qCWarning(logData) << "连接失败";
-    }
+    // 通过工作线程连接
+    m_tcpWorkerThread->connectToServer(ipAddress, port);
+    qCInfo(logData) << QString("正在连接到服务器 %1:%2...").arg(ipAddress).arg(port);
 }
 
 void MainWindow::onDisconnectFromServer()
 {
     qCInfo(logData) << "用户请求断开连接";
-    m_tcpClient->disconnectFromServer();
+    m_tcpWorkerThread->disconnectFromServer();
 }
 
 void MainWindow::onSaveTcpConfig()
@@ -1383,6 +1409,7 @@ void MainWindow::onDeleteRecordsBeforeDate()
 void MainWindow::onTcpConnected()
 {
     qCInfo(logData) << "TCP连接已建立";
+    m_tcpConnected = true;  // 更新连接状态缓存
     updateConnectionStatus();
     
     // 更新按钮状态
@@ -1393,6 +1420,7 @@ void MainWindow::onTcpConnected()
 void MainWindow::onTcpDisconnected()
 {
     qCInfo(logData) << "TCP连接已断开";
+    m_tcpConnected = false;
     updateConnectionStatus();
     
     // 更新按钮状态
@@ -1418,6 +1446,19 @@ void MainWindow::onTcpError(const QString &error)
 void MainWindow::onTcpHeartbeatReceived()
 {
     qCDebug(logData) << "收到心跳包";
+    m_lastHeartbeat = QDateTime::currentDateTime();
+    updateConnectionStatus();
+}
+
+void MainWindow::onConnectionStatusReceived(bool isConnected)
+{
+    m_tcpConnected = isConnected;
+    updateConnectionStatus();
+}
+
+void MainWindow::onLastHeartbeatReceived(const QDateTime &lastHeartbeat)
+{
+    m_lastHeartbeat = lastHeartbeat;
     updateConnectionStatus();
 }
 
@@ -1426,7 +1467,7 @@ void MainWindow::updateConnectionStatus()
     // 更新TCP连接状态标签
     QLabel *tcpStatusLabel = statusBar()->findChild<QLabel*>("tcpStatusLabel");
     if (tcpStatusLabel) {
-        if (m_tcpClient->isConnected()) {
+        if (m_tcpConnected) {
             tcpStatusLabel->setText("TCP连接: 已连接");
             tcpStatusLabel->setStyleSheet("QLabel { color: green; font-weight: bold; padding: 2px 8px; }");
         } else {
@@ -1437,14 +1478,13 @@ void MainWindow::updateConnectionStatus()
     
     // 更新原有的连接状态标签（如果存在）
     if (ui->label_connection_status) {
-        if (m_tcpClient->isConnected()) {
+        if (m_tcpConnected) {
             ui->label_connection_status->setText("连接状态: 已连接");
             ui->label_connection_status->setStyleSheet("color: green; font-weight: bold;");
             
-            QDateTime lastHeartbeat = m_tcpClient->getLastHeartbeat();
-            if (lastHeartbeat.isValid()) {
+            if (m_lastHeartbeat.isValid()) {
                 ui->label_last_heartbeat->setText(QString("最后心跳: %1")
-                                                .arg(lastHeartbeat.toString("hh:mm:ss")));
+                                                .arg(m_lastHeartbeat.toString("hh:mm:ss")));
             }
         } else {
             ui->label_connection_status->setText("连接状态: 未连接");
@@ -1456,7 +1496,7 @@ void MainWindow::updateConnectionStatus()
 
 void MainWindow::sendRecordToServer(const DataModel::TrayRecord &record)
 {
-    if (!m_tcpClient->isConnected()) {
+    if (!m_tcpConnected) {
         qCDebug(logData) << "未连接到服务器，跳过发送数据";
         return;
     }
@@ -1477,11 +1517,9 @@ void MainWindow::sendRecordToServer(const DataModel::TrayRecord &record)
     .arg(record.modelType)
     .arg(record.operation);
     
-    if (m_tcpClient->sendString(jsonData)) {
-        qCInfo(logData) << QString("数据已发送到服务器: %1").arg(record.modelType);
-    } else {
-        qCWarning(logData) << "发送数据到服务器失败";
-    }
+    // 通过工作线程发送数据
+    m_tcpWorkerThread->sendString(jsonData);
+    qCInfo(logData) << QString("数据已发送到服务器: %1").arg(record.modelType);
 }
 
 void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, unsigned int value2,
@@ -1838,6 +1876,9 @@ void MainWindow::loadDataFromDatabase()
     // 加载库区数据
     loadWarehouseAreasFromDatabase();
     
+    // 加载密码
+    loadPasswordFromDatabase();
+    
     // 重置加载数据标志
     m_isLoadingData = false;
     
@@ -2113,7 +2154,7 @@ void MainWindow::loadTcpConfigFromDatabase()
         // 延迟1秒后自动连接，确保UI完全初始化
         QTimer::singleShot(1000, this, [this, config]() {
             qCInfo(logData) << QString("自动连接TCP服务器: %1:%2").arg(config.serverHost).arg(config.serverPort);
-            m_tcpClient->connectToServer(config.serverHost, config.serverPort);
+            m_tcpWorkerThread->connectToServer(config.serverHost, config.serverPort);
         });
     } else {
         qCInfo(logData) << "未找到有效TCP配置，跳过自动连接";
@@ -2748,19 +2789,31 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
     // 车型名称
     ui->tableWidget_warehouse->setItem(row, 1, new QTableWidgetItem(warehouse.modelName));
     
-    // 数量 - 可编辑
+    // 数量 - 根据编辑权限设置是否可编辑
     QTableWidgetItem *quantityItem = new QTableWidgetItem(QString::number(warehouse.quantity));
-    quantityItem->setFlags(quantityItem->flags() | Qt::ItemIsEditable);
+    if (m_warehouseEditEnabled) {
+        quantityItem->setFlags(quantityItem->flags() | Qt::ItemIsEditable);
+    } else {
+        quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
+    }
     ui->tableWidget_warehouse->setItem(row, 2, quantityItem);
     
-    // 实托盘（个）- 可编辑
+    // 实托盘（个）- 根据编辑权限设置是否可编辑
     QTableWidgetItem *fullTrayItem = new QTableWidgetItem(QString::number(warehouse.fullTrayCount));
-    fullTrayItem->setFlags(fullTrayItem->flags() | Qt::ItemIsEditable);
+    if (m_warehouseEditEnabled) {
+        fullTrayItem->setFlags(fullTrayItem->flags() | Qt::ItemIsEditable);
+    } else {
+        fullTrayItem->setFlags(fullTrayItem->flags() & ~Qt::ItemIsEditable);
+    }
     ui->tableWidget_warehouse->setItem(row, 3, fullTrayItem);
     
-    // 空托盘（个）- 可编辑
+    // 空托盘（个）- 根据编辑权限设置是否可编辑
     QTableWidgetItem *emptyTrayItem = new QTableWidgetItem(QString::number(warehouse.emptyTrayCount));
-    emptyTrayItem->setFlags(emptyTrayItem->flags() | Qt::ItemIsEditable);
+    if (m_warehouseEditEnabled) {
+        emptyTrayItem->setFlags(emptyTrayItem->flags() | Qt::ItemIsEditable);
+    } else {
+        emptyTrayItem->setFlags(emptyTrayItem->flags() & ~Qt::ItemIsEditable);
+    }
     ui->tableWidget_warehouse->setItem(row, 4, emptyTrayItem);
 }
 
@@ -2890,5 +2943,239 @@ void MainWindow::updateWarehouseOnExit(const QString &modelName, int trayCount)
         updateWarehouseTableRow(warehouse);
     } else {
         qCWarning(logData) << "库区数据更新失败";
+    }
+}
+
+void MainWindow::onEditWarehouseClicked()
+{
+    qCInfo(logData) << "用户点击修改数量按钮";
+    
+    // 弹出密码输入对话框
+    bool ok;
+    QString password = QInputDialog::getText(this, "密码验证", "请输入密码:", 
+                                             QLineEdit::Password, "", &ok);
+    
+    if (!ok) {
+        qCInfo(logData) << "用户取消密码输入";
+        return;
+    }
+    
+    // 验证密码（接受默认密码或用户设置的密码）
+    if (validateWarehousePassword(password)) {
+        qCInfo(logData) << "密码验证成功，启用库区表格编辑";
+        setWarehouseTableEditable(true);
+        QMessageBox::information(this, "成功", "密码验证成功，现在可以修改库区数据了！");
+    } else {
+        qCWarning(logData) << "密码验证失败";
+        QMessageBox::warning(this, "错误", "密码错误，无法修改库区数据！");
+    }
+}
+
+void MainWindow::setWarehouseTableEditable(bool editable)
+{
+    m_warehouseEditEnabled = editable;
+    
+    // 设置表格的可编辑列（数量、实托盘、空托盘）的编辑权限
+    for (int row = 0; row < ui->tableWidget_warehouse->rowCount(); ++row) {
+        // 数量列（列2）
+        QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(row, 2);
+        if (quantityItem) {
+            if (editable) {
+                quantityItem->setFlags(quantityItem->flags() | Qt::ItemIsEditable);
+            } else {
+                quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
+            }
+        }
+        
+        // 实托盘列（列3）
+        QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(row, 3);
+        if (fullTrayItem) {
+            if (editable) {
+                fullTrayItem->setFlags(fullTrayItem->flags() | Qt::ItemIsEditable);
+            } else {
+                fullTrayItem->setFlags(fullTrayItem->flags() & ~Qt::ItemIsEditable);
+            }
+        }
+        
+        // 空托盘列（列4）
+        QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(row, 4);
+        if (emptyTrayItem) {
+            if (editable) {
+                emptyTrayItem->setFlags(emptyTrayItem->flags() | Qt::ItemIsEditable);
+            } else {
+                emptyTrayItem->setFlags(emptyTrayItem->flags() & ~Qt::ItemIsEditable);
+            }
+        }
+    }
+    
+    qCInfo(logData) << QString("库区表格编辑权限已%1").arg(editable ? "启用" : "禁用");
+}
+
+void MainWindow::onTabChanged(int index)
+{
+    // 当切换标签页时，禁用库区表格编辑权限
+    if (m_warehouseEditEnabled) {
+        qCInfo(logData) << "标签页切换，禁用库区表格编辑权限";
+        setWarehouseTableEditable(false);
+    }
+}
+
+void MainWindow::onChangePasswordClicked()
+{
+    qCInfo(logData) << "用户点击修改密码按钮";
+    
+    // 获取输入的密码
+    QString oldPassword = ui->lineEdit_old_password->text();
+    QString newPassword = ui->lineEdit_new_password->text();
+    QString confirmPassword = ui->lineEdit_confirm_password->text();
+    
+    // 验证当前密码（接受默认密码或用户设置的密码）
+    if (!validateWarehousePassword(oldPassword)) {
+        QMessageBox::warning(this, "错误", "当前密码错误！");
+        ui->lineEdit_old_password->clear();
+        ui->lineEdit_old_password->setFocus();
+        return;
+    }
+    
+    // 验证新密码
+    if (newPassword.isEmpty()) {
+        QMessageBox::warning(this, "错误", "新密码不能为空！");
+        ui->lineEdit_new_password->setFocus();
+        return;
+    }
+    
+    // 验证确认密码
+    if (newPassword != confirmPassword) {
+        QMessageBox::warning(this, "错误", "新密码和确认密码不一致！");
+        ui->lineEdit_confirm_password->clear();
+        ui->lineEdit_confirm_password->setFocus();
+        return;
+    }
+    
+    // 保存新密码到数据库
+    if (m_database->saveSystemConfig("warehouse_password", newPassword)) {
+        m_warehousePassword = newPassword;  // 更新内存中的密码
+        qCInfo(logData) << "密码修改成功";
+        
+        // 清空输入框
+        ui->lineEdit_old_password->clear();
+        ui->lineEdit_new_password->clear();
+        ui->lineEdit_confirm_password->clear();
+        
+        QMessageBox::information(this, "成功", "密码修改成功！");
+    } else {
+        qCWarning(logData) << "密码保存失败";
+        QMessageBox::critical(this, "错误", "密码保存失败，请查看日志！");
+    }
+}
+
+void MainWindow::loadPasswordFromDatabase()
+{
+    qCInfo(logData) << "从数据库加载密码";
+    
+    // 从数据库加载用户设置的密码（如果存在）
+    QString password = m_database->loadSystemConfig("warehouse_password", "");
+    m_warehousePassword = password;
+    
+    if (password.isEmpty()) {
+        qCInfo(logData) << "密码加载完成，未设置用户密码，将使用默认密码";
+    } else {
+        qCInfo(logData) << "密码加载完成，已设置用户密码";
+    }
+}
+
+QString MainWindow::getWarehousePassword()
+{
+    // 如果内存中的密码为空，从数据库重新加载
+    if (m_warehousePassword.isEmpty()) {
+        loadPasswordFromDatabase();
+    }
+    
+    // 返回用户设置的密码（可能为空，表示未设置用户密码）
+    return m_warehousePassword;
+}
+
+bool MainWindow::validateWarehousePassword(const QString &password)
+{
+    // 验证密码：接受默认密码或用户设置的密码
+    // 1. 首先检查是否为默认密码（底层不可修改密码）
+    if (password == DEFAULT_WAREHOUSE_PASSWORD) {
+        qCInfo(logData) << "密码验证成功（使用默认密码）";
+        return true;
+    }
+    
+    // 2. 检查是否为用户设置的密码
+    QString userPassword = getWarehousePassword();
+    if (!userPassword.isEmpty() && password == userPassword) {
+        qCInfo(logData) << "密码验证成功（使用用户设置的密码）";
+        return true;
+    }
+    
+    // 密码验证失败
+    qCWarning(logData) << "密码验证失败";
+    return false;
+}
+
+// AGT滑槽记录相关方法实现
+void MainWindow::setupAgtSlotTable()
+{
+    // 设置AGT滑槽记录表格属性
+    ui->tableWidget_agt_slot->setAlternatingRowColors(true);
+    ui->tableWidget_agt_slot->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tableWidget_agt_slot->setSortingEnabled(true);
+    
+    // 设置AGT滑槽记录表头
+    QStringList agtSlotHeaders;
+    agtSlotHeaders << "车型代码" << "车型名称" << "托盘进出状态" << "日期时间";
+    ui->tableWidget_agt_slot->setHorizontalHeaderLabels(agtSlotHeaders);
+    
+    // 设置AGT滑槽记录表格列宽
+    ui->tableWidget_agt_slot->setColumnWidth(0, 120); // 车型代码
+    ui->tableWidget_agt_slot->setColumnWidth(1, 150); // 车型名称
+    ui->tableWidget_agt_slot->setColumnWidth(2, 120); // 托盘进出状态
+    ui->tableWidget_agt_slot->setColumnWidth(3, 180); // 日期时间
+}
+
+void MainWindow::loadAgtSlotRecordsFromDatabase()
+{
+    qCInfo(logData) << "从数据库加载AGT滑槽记录";
+    
+    QList<AgtSlotRecord> records = m_database->loadAgtSlotRecords();
+    
+    for (const AgtSlotRecord &record : records) {
+        addAgtSlotRecordToTable(record);
+    }
+    
+    qCInfo(logData) << QString("加载了%1条AGT滑槽记录").arg(records.size());
+}
+
+void MainWindow::addAgtSlotRecordToTable(const AgtSlotRecord &record)
+{
+    int row = ui->tableWidget_agt_slot->rowCount();
+    ui->tableWidget_agt_slot->insertRow(row);
+    
+    // 车型代码
+    ui->tableWidget_agt_slot->setItem(row, 0, new QTableWidgetItem(record.modelCode));
+    
+    // 车型名称
+    ui->tableWidget_agt_slot->setItem(row, 1, new QTableWidgetItem(record.modelName));
+    
+    // 托盘进出状态
+    QTableWidgetItem *statusItem = new QTableWidgetItem(record.status);
+    ui->tableWidget_agt_slot->setItem(row, 2, statusItem);
+    
+    // 日期时间
+    QString timeStr = record.recordTime.toString("yyyy-MM-dd hh:mm:ss");
+    ui->tableWidget_agt_slot->setItem(row, 3, new QTableWidgetItem(timeStr));
+}
+
+void MainWindow::saveAgtSlotRecordToDatabase(const AgtSlotRecord &record)
+{
+    if (m_database->saveAgtSlotRecord(record)) {
+        qCInfo(logData) << QString("AGT滑槽记录已保存 - 车型代码:%1, 车型名称:%2, 状态:%3, 时间:%4")
+                        .arg(record.modelCode).arg(record.modelName)
+                        .arg(record.status).arg(record.recordTime.toString("yyyy-MM-dd hh:mm:ss"));
+    } else {
+        qCWarning(logData) << "AGT滑槽记录保存失败";
     }
 }
