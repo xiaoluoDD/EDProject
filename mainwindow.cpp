@@ -538,6 +538,17 @@ void MainWindow::onED3DataExited(const QString &modelType, const QString &quanti
     // 保存ED3位置数据到数据库
     saveED3PositionDataToDatabase();
     
+    // 更新库区管理数据（取出时增加数量和实托盘）
+    // 只有正常取出时才更新库区，异常取出不更新（通过检查保存的退出状态）
+    // 注意：saveTrayRecordToDatabase 已经清除了 m_ed3ExitStatus（如果是异常），所以这里需要先保存状态
+    QString currentExitStatus = m_ed3ExitStatus;
+    if (currentExitStatus != "异常") {
+        // 每次取出操作固定为1个托盘
+        updateWarehouseOnExit(modelType, 1);
+    } else {
+        qCInfo(logData) << QString("ED3线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
+    }
+    
     // 更新状态栏
     statusBar()->showMessage(QString("ED3线物品取出: %1 - 数量: %2").arg(modelType).arg(quantity));
 }
@@ -564,6 +575,15 @@ void MainWindow::onED3DataExitedWithStatus(const QString &modelType, const QStri
     
     // 保存ED3位置数据到数据库
     saveED3PositionDataToDatabase();
+    
+    // 更新库区管理数据（取出时增加数量和实托盘）
+    // 只有正常取出时才更新库区，异常取出不更新
+    if (status != "异常") {
+        // 每次取出操作固定为1个托盘
+        updateWarehouseOnExit(modelType, 1);
+    } else {
+        qCInfo(logData) << QString("ED3线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
+    }
     
     // 更新状态栏
     QString statusText = (status == "异常") ? "异常取出" : "正常取出";
@@ -602,6 +622,17 @@ void MainWindow::onED2DataExited(const QString &modelType, const QString &quanti
     // 保存位置数据到数据库
     savePositionDataToDatabase();
     
+    // 更新库区管理数据（取出时增加数量和实托盘）
+    // 只有正常取出时才更新库区，异常取出不更新（通过检查保存的退出状态）
+    // 注意：saveTrayRecordToDatabase 已经清除了 m_ed2ExitStatus（如果是异常），所以这里需要先保存状态
+    QString currentExitStatus = m_ed2ExitStatus;
+    if (currentExitStatus != "异常") {
+        // 每次取出操作固定为1个托盘
+        updateWarehouseOnExit(modelType, 1);
+    } else {
+        qCInfo(logData) << QString("ED2线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
+    }
+    
     // 更新状态栏
     statusBar()->showMessage(QString("ED2线物品取出: %1 - 数量: %2").arg(modelType).arg(quantity));
 }
@@ -628,6 +659,15 @@ void MainWindow::onED2DataExitedWithStatus(const QString &modelType, const QStri
     
     // 保存位置数据到数据库
     savePositionDataToDatabase();
+    
+    // 更新库区管理数据（取出时增加数量和实托盘）
+    // 只有正常取出时才更新库区，异常取出不更新
+    if (status != "异常") {
+        // 每次取出操作固定为1个托盘
+        updateWarehouseOnExit(modelType, 1);
+    } else {
+        qCInfo(logData) << QString("ED2线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
+    }
     
     // 更新状态栏
     QString statusText = (status == "异常") ? "异常取出" : "正常取出";
@@ -679,16 +719,28 @@ void MainWindow::addTableRow(const DataModel::TrayRecord &record)
         // 进入操作：直接显示"进入"
         status = "进入";
     } else if (isExitOperation) {
-        // 取出操作：优先从数据库记录中获取状态（适用于从数据库加载的记录）
-        // 首先尝试从数据库查询该记录的状态
+        // 取出操作：优先从状态映射中获取状态（适用于从数据库加载的记录）
         QString dbStatus = "";
-        QList<TrayRecord> dbRecords = m_database->loadTrayRecords("ED2");
-        for (const TrayRecord &dbRecord : dbRecords) {
-            if (dbRecord.recordTime == record.recordTime 
-                && dbRecord.modelType == record.modelType 
-                && dbRecord.operation == record.operation) {
-                dbStatus = dbRecord.status;
-                break;
+        QString statusKey = QString("%1|%2|%3")
+                           .arg(record.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                           .arg(record.modelType)
+                           .arg(record.operation);
+        
+        // 首先尝试从状态映射中获取状态（加载数据时保存的）
+        if (m_ed2RecordStatusMap.contains(statusKey)) {
+            dbStatus = m_ed2RecordStatusMap[statusKey];
+        } else {
+            // 如果映射中没有，尝试从数据库查询（运行时新增的记录）
+            QList<TrayRecord> dbRecords = m_database->loadTrayRecords("ED2");
+            for (const TrayRecord &dbRecord : dbRecords) {
+                if (dbRecord.recordTime == record.recordTime 
+                    && dbRecord.modelType == record.modelType 
+                    && dbRecord.operation == record.operation) {
+                    dbStatus = dbRecord.status;
+                    // 同时保存到映射中，避免重复查询
+                    m_ed2RecordStatusMap[statusKey] = dbStatus;
+                    break;
+                }
             }
         }
         
@@ -813,16 +865,28 @@ void MainWindow::addED3TableRow(const DataModel::TrayRecord &record)
         // 进入操作：直接显示"进入"
         status = "进入";
     } else if (isExitOperation) {
-        // 取出操作：优先从数据库记录中获取状态（适用于从数据库加载的记录）
-        // 首先尝试从数据库查询该记录的状态
+        // 取出操作：优先从状态映射中获取状态（适用于从数据库加载的记录）
         QString dbStatus = "";
-        QList<TrayRecord> dbRecords = m_database->loadTrayRecords("ED3");
-        for (const TrayRecord &dbRecord : dbRecords) {
-            if (dbRecord.recordTime == record.recordTime 
-                && dbRecord.modelType == record.modelType 
-                && dbRecord.operation == record.operation) {
-                dbStatus = dbRecord.status;
-                break;
+        QString statusKey = QString("%1|%2|%3")
+                           .arg(record.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                           .arg(record.modelType)
+                           .arg(record.operation);
+        
+        // 首先尝试从状态映射中获取状态（加载数据时保存的）
+        if (m_ed3RecordStatusMap.contains(statusKey)) {
+            dbStatus = m_ed3RecordStatusMap[statusKey];
+        } else {
+            // 如果映射中没有，尝试从数据库查询（运行时新增的记录）
+            QList<TrayRecord> dbRecords = m_database->loadTrayRecords("ED3");
+            for (const TrayRecord &dbRecord : dbRecords) {
+                if (dbRecord.recordTime == record.recordTime 
+                    && dbRecord.modelType == record.modelType 
+                    && dbRecord.operation == record.operation) {
+                    dbStatus = dbRecord.status;
+                    // 同时保存到映射中，避免重复查询
+                    m_ed3RecordStatusMap[statusKey] = dbStatus;
+                    break;
+                }
             }
         }
         
@@ -1509,6 +1573,9 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
                 m_dataModelED3->addRecord(record1ED3);
                 
                 qCInfo(logData) << QString("已添加满托送出记录 - ED2和ED3 - 车型: %1").arg(modelName);
+                
+                // 更新库区管理数据（取出时增加数量和实托盘）
+                updateWarehouseOnExit(modelName, 1);  // 满托送出，1个托盘
             } else {
                 // 匹配失败，弹窗提示
                 QString message = QString("出口操作失败！\n\n未找到匹配的车型。\n\n车型代码: %1\n车型名称: %2\n\n请检查生产线上的车型是否正确。").arg(modelCode).arg(modelName);
@@ -1719,6 +1786,7 @@ void MainWindow::loadDataFromDatabase()
     // 加载数据记录，分别从ED2和ED3的表加载
     // 加载ED2数据记录
     QList<TrayRecord> ed2Records = m_database->loadTrayRecords("ED2");
+    m_ed2RecordStatusMap.clear();  // 清空状态映射
     for (const TrayRecord &record : ed2Records) {
         DataModel::TrayRecord trayRecord;
         trayRecord.recordTime = record.recordTime;
@@ -1728,11 +1796,19 @@ void MainWindow::loadDataFromDatabase()
         trayRecord.modelType = record.modelType;
         trayRecord.operation = record.operation;
         
+        // 保存状态到映射中（使用记录时间+车型+操作作为key）
+        QString statusKey = QString("%1|%2|%3")
+                           .arg(record.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                           .arg(record.modelType)
+                           .arg(record.operation);
+        m_ed2RecordStatusMap[statusKey] = record.status;
+        
         m_dataModel->addRecord(trayRecord);
     }
     
     // 加载ED3数据记录
     QList<TrayRecord> ed3Records = m_database->loadTrayRecords("ED3");
+    m_ed3RecordStatusMap.clear();  // 清空状态映射
     for (const TrayRecord &record : ed3Records) {
         DataModel::TrayRecord trayRecord;
         trayRecord.recordTime = record.recordTime;
@@ -1741,6 +1817,13 @@ void MainWindow::loadDataFromDatabase()
         trayRecord.trayType = record.trayType;
         trayRecord.modelType = record.modelType;
         trayRecord.operation = record.operation;
+        
+        // 保存状态到映射中（使用记录时间+车型+操作作为key）
+        QString statusKey = QString("%1|%2|%3")
+                           .arg(record.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                           .arg(record.modelType)
+                           .arg(record.operation);
+        m_ed3RecordStatusMap[statusKey] = record.status;
         
         m_dataModelED3->addRecord(trayRecord);
     }
@@ -1855,6 +1938,17 @@ void MainWindow::saveTrayRecordToDatabase(const DataModel::TrayRecord &record)
     
     if (m_database->saveTrayRecord(dbRecord, lineName)) {
         qCInfo(logData) << QString("%1数据记录已保存到数据库").arg(lineName);
+        
+        // 更新状态映射，确保新记录的状态也能正确显示
+        QString statusKey = QString("%1|%2|%3")
+                           .arg(record.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                           .arg(record.modelType)
+                           .arg(record.operation);
+        if (lineName == "ED2") {
+            m_ed2RecordStatusMap[statusKey] = status;
+        } else {
+            m_ed3RecordStatusMap[statusKey] = status;
+        }
     } else {
         qCWarning(logData) << QString("%1数据记录保存失败").arg(lineName);
     }
@@ -2730,4 +2824,71 @@ void MainWindow::loadWarehouseAreasFromDatabase()
     }
     
     qCInfo(logData) << QString("加载了%1条库区数据").arg(warehouses.size());
+}
+
+void MainWindow::updateWarehouseOnExit(const QString &modelName, int trayCount)
+{
+    qCInfo(logData) << QString("更新库区数据 - 车型:%1, 托盘数:%2").arg(modelName).arg(trayCount);
+    
+    // 从车型管理获取车型代码和每个托盘的数量
+    QString modelCode = "";
+    int quantityPerTray = 0;
+    
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    for (const auto &model : models) {
+        if (model.name == modelName) {
+            modelCode = model.code;
+            quantityPerTray = model.quantity;
+            break;
+        }
+    }
+    
+    if (modelCode.isEmpty()) {
+        qCWarning(logData) << QString("未找到车型:%1的代码，无法更新库区数据").arg(modelName);
+        return;
+    }
+    
+    // 从数据库加载库区数据
+    QList<WarehouseArea> warehouses = m_database->loadWarehouseAreas();
+    WarehouseArea warehouse;
+    bool found = false;
+    
+    for (const WarehouseArea &wh : warehouses) {
+        if (wh.modelCode == modelCode) {
+            warehouse = wh;
+            found = true;
+            break;
+        }
+    }
+    
+    if (!found) {
+        // 如果库区中没有该车型，创建一个新的记录
+        warehouse.modelCode = modelCode;
+        warehouse.modelName = modelName;
+        warehouse.quantity = 0;
+        warehouse.fullTrayCount = 0;
+        warehouse.emptyTrayCount = 0;
+    }
+    
+    // 更新库区数据：
+    // 1. 数量增加 = 取出的托盘数 * 车型管理绑定的数量
+    warehouse.quantity += trayCount * quantityPerTray;
+    
+    // 2. 实托盘 +1（每个托盘）
+    warehouse.fullTrayCount += trayCount;
+    
+    // 3. 空托盘数量不变（不需要修改）
+    
+    // 保存到数据库
+    if (m_database->saveWarehouseArea(warehouse)) {
+        qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 车型名称:%2, 数量:%3(+%4), 实托盘:%5(+%6)")
+                        .arg(warehouse.modelCode).arg(warehouse.modelName)
+                        .arg(warehouse.quantity).arg(trayCount * quantityPerTray)
+                        .arg(warehouse.fullTrayCount).arg(trayCount);
+        
+        // 更新表格显示
+        updateWarehouseTableRow(warehouse);
+    } else {
+        qCWarning(logData) << "库区数据更新失败";
+    }
 }

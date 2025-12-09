@@ -129,6 +129,7 @@ private:
     void addWarehouseTableRow(const WarehouseArea &warehouse);
     void updateWarehouseTableRow(const WarehouseArea &warehouse);
     void removeWarehouseTableRow(const QString &modelCode);
+    void updateWarehouseOnExit(const QString &modelName, int trayCount = 1);  // 取出时更新库区数据
     void updateTableRecordForPosition(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
     void updateTableRecordStatus(const QString &lineName, const QString &modelName, const QString &status);
     void updateTrayRecordInDatabase(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
@@ -174,6 +175,8 @@ private:
     // 取出时的状态信息（用于表格显示）
     QString m_ed2ExitStatus;  // ED2取出时的状态
     QString m_ed3ExitStatus;  // ED3取出时的状态
+    QMap<QString, QString> m_ed2RecordStatusMap;  // 保存ED2记录的状态（key: recordTime+modelType+operation）
+    QMap<QString, QString> m_ed3RecordStatusMap;  // 保存ED3记录的状态（key: recordTime+modelType+operation）
     
     // 表格筛选相关
     QMap<int, QString> m_ed2Filters;  // ED2表格的筛选条件（列索引 -> 筛选值）
