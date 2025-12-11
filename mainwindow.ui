@@ -337,6 +337,53 @@
         </item>
        </layout>
       </widget>
+      <widget class="QWidget" name="tab_assembly_records">
+       <attribute name="title">
+        <string>总装记录</string>
+       </attribute>
+       <layout class="QVBoxLayout" name="verticalLayout_assembly_tab">
+        <item>
+         <widget class="QGroupBox" name="groupBox_assembly_list">
+          <property name="title">
+           <string>总装记录列表</string>
+          </property>
+          <layout class="QVBoxLayout" name="verticalLayout_assembly_list">
+           <item>
+            <widget class="QTableWidget" name="tableWidget_assembly">
+             <property name="alternatingRowColors">
+              <bool>true</bool>
+             </property>
+             <property name="selectionBehavior">
+              <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+             </property>
+             <property name="sortingEnabled">
+              <bool>true</bool>
+             </property>
+             <attribute name="horizontalHeaderStretchLastSection">
+              <bool>true</bool>
+             </attribute>
+             <column>
+              <property name="text">
+               <string>车型代码</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>车型名称</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>日期</string>
+              </property>
+             </column>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+       </layout>
+      </widget>
       <widget class="QWidget" name="tab_model_management">
        <attribute name="title">
         <string>车型管理</string>

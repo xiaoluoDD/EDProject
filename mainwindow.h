@@ -93,6 +93,11 @@ private slots:
     void onTcpHeartbeatReceived();
     void onTcpDataParsed(unsigned char status1, unsigned int value1, unsigned int value2,
                         unsigned char status2, unsigned int value3, unsigned int value4, const QString &timestamp);
+    void onNewProtocolDataParsed(const QByteArray &agtSlots, const QList<unsigned int> &agtModelCodes,
+                                 unsigned char ed2Status, unsigned int ed2EntryModelCode, unsigned int ed2ExitModelCode,
+                                 unsigned char ed3Status, unsigned int ed3EntryModelCode, unsigned int ed3ExitModelCode,
+                                 unsigned char assemblyStatus, unsigned int assembly1ModelCode, unsigned int assembly2ModelCode, unsigned int assembly3ModelCode,
+                                 const QString &timestamp);
     void onConnectionStatusReceived(bool isConnected);
     void onLastHeartbeatReceived(const QDateTime &lastHeartbeat);
     
@@ -141,6 +146,10 @@ private:
     void loadAgtSlotRecordsFromDatabase();  // 从数据库加载AGT滑槽记录
     void addAgtSlotRecordToTable(const AgtSlotRecord &record);  // 添加AGT滑槽记录到表格
     void saveAgtSlotRecordToDatabase(const AgtSlotRecord &record);  // 保存AGT滑槽记录到数据库
+    void setupAssemblyTable();  // 设置总装记录表格
+    void loadAssemblyRecordsFromDatabase();  // 从数据库加载总装记录
+    void addAssemblyRecordToTable(const AssemblyRecord &record);  // 添加总装记录到表格
+    void saveAssemblyRecordToDatabase(const AssemblyRecord &record);  // 保存总装记录到数据库
     void updateTableRecordForPosition(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
     void updateTableRecordStatus(const QString &lineName, const QString &modelName, const QString &status);
     void updateTrayRecordInDatabase(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);

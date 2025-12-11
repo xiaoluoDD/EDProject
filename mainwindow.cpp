@@ -181,6 +181,7 @@ void MainWindow::setupConnections()
     connect(m_tcpWorkerThread, &TcpWorkerThread::errorOccurred, this, &MainWindow::onTcpError);
     connect(m_tcpWorkerThread, &TcpWorkerThread::heartbeatReceived, this, &MainWindow::onTcpHeartbeatReceived);
     connect(m_tcpWorkerThread, &TcpWorkerThread::dataParsed, this, &MainWindow::onTcpDataParsed);
+    connect(m_tcpWorkerThread, &TcpWorkerThread::newProtocolDataParsed, this, &MainWindow::onNewProtocolDataParsed);
     connect(m_tcpWorkerThread, &TcpWorkerThread::connectionStatusReceived, this, &MainWindow::onConnectionStatusReceived);
     connect(m_tcpWorkerThread, &TcpWorkerThread::lastHeartbeatReceived, this, &MainWindow::onLastHeartbeatReceived);
     
@@ -246,6 +247,9 @@ void MainWindow::setupTable()
     
     // 设置AGT滑槽记录表格
     setupAgtSlotTable();
+    
+    // 设置总装记录表格
+    setupAssemblyTable();
     
     // 初始化车型下拉框
     updateModelComboBox();
@@ -588,9 +592,6 @@ void MainWindow::onED3DataExitedWithStatus(const QString &modelType, const QStri
 {
     qCInfo(logED2) << QString("ED3线数据退出（带状态） - 车型:%1, 数量:%2, 状态:%3").arg(modelType).arg(quantity).arg(status);
     
-    // 保存退出状态（用于后续表格显示）
-    m_ed3ExitStatus = status;
-    
     // 创建取出记录
     DataModel::TrayRecord exitRecord;
     exitRecord.recordTime = QDateTime::currentDateTime();
@@ -600,7 +601,19 @@ void MainWindow::onED3DataExitedWithStatus(const QString &modelType, const QStri
     exitRecord.modelType = modelType;
     exitRecord.operation = "物品取出";
     
-    // 添加到ED3数据模型
+    // 在addRecord之前，先将状态保存到映射中，这样addED3TableRow就能立即获取到正确的状态
+    // 使用记录的唯一标识（时间+车型+操作）作为key
+    QString statusKey = QString("%1|%2|%3")
+                       .arg(exitRecord.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                       .arg(exitRecord.modelType)
+                       .arg(exitRecord.operation);
+    m_ed3RecordStatusMap[statusKey] = status;
+    
+    // 同时设置m_ed3ExitStatus，供saveTrayRecordToDatabase使用
+    m_ed3ExitStatus = status;
+    
+    // 添加到ED3数据模型（这会触发onED3RecordAdded -> addED3TableRow -> saveTrayRecordToDatabase）
+    // addED3TableRow会从映射中读取状态，saveTrayRecordToDatabase会使用m_ed3ExitStatus来判断状态
     m_dataModelED3->addRecord(exitRecord);
     qCInfo(logData) << QString("已添加ED3取出记录 - 车型: %1, 状态: %2").arg(modelType).arg(status);
     
@@ -672,9 +685,6 @@ void MainWindow::onED2DataExitedWithStatus(const QString &modelType, const QStri
 {
     qCInfo(logED2) << QString("ED2线数据退出（带状态） - 车型:%1, 数量:%2, 状态:%3").arg(modelType).arg(quantity).arg(status);
     
-    // 保存退出状态（用于后续表格显示）
-    m_ed2ExitStatus = status;
-    
     // 创建ED2取出记录
     DataModel::TrayRecord exitRecord;
     exitRecord.recordTime = QDateTime::currentDateTime();
@@ -684,12 +694,30 @@ void MainWindow::onED2DataExitedWithStatus(const QString &modelType, const QStri
     exitRecord.modelType = modelType;
     exitRecord.operation = "物品取出";
     
-    // 添加到ED2数据模型
+    // 在addRecord之前，先将状态保存到映射中，这样addTableRow就能立即获取到正确的状态
+    // 使用记录的唯一标识（时间+车型+操作）作为key
+    QString statusKey = QString("%1|%2|%3")
+                       .arg(exitRecord.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                       .arg(exitRecord.modelType)
+                       .arg(exitRecord.operation);
+    m_ed2RecordStatusMap[statusKey] = status;
+    
+    // 同时设置m_ed2ExitStatus，供saveTrayRecordToDatabase使用
+    m_ed2ExitStatus = status;
+    
+    // 添加到ED2数据模型（这会触发onRecordAdded -> addTableRow -> saveTrayRecordToDatabase）
+    // addTableRow会从映射中读取状态，saveTrayRecordToDatabase会使用m_ed2ExitStatus来判断状态
     m_dataModel->addRecord(exitRecord);
     qCInfo(logData) << QString("已添加ED2取出记录 - 车型: %1, 状态: %2").arg(modelType).arg(status);
     
     // 保存位置数据到数据库
     savePositionDataToDatabase();
+    
+    // 清除m_ed2ExitStatus，避免影响下一个记录
+    // 注意：必须在saveTrayRecordToDatabase之后清除，但saveTrayRecordToDatabase在onRecordAdded中调用
+    // 由于信号槽是同步的，这里清除不会影响saveTrayRecordToDatabase，因为saveTrayRecordToDatabase已经在调用栈中
+    // 但是为了安全，我们在saveTrayRecordToDatabase中也会清除，所以这里可以不清除
+    // 实际上，由于状态已经保存到映射中，addTableRow和saveTrayRecordToDatabase都能正确获取状态
     
     // 更新库区管理数据（取出时增加数量和实托盘）
     // 只有正常取出时才更新库区，异常取出不更新
@@ -757,66 +785,39 @@ void MainWindow::addTableRow(const DataModel::TrayRecord &record)
                            .arg(record.modelType)
                            .arg(record.operation);
         
-        // 首先尝试从状态映射中获取状态（加载数据时保存的）
+        // 首先尝试从状态映射中获取状态（加载数据时保存的，或saveTrayRecordToDatabase中更新的）
         if (m_ed2RecordStatusMap.contains(statusKey)) {
             dbStatus = m_ed2RecordStatusMap[statusKey];
         } else {
-            // 如果映射中没有，尝试从数据库查询（运行时新增的记录）
-            QList<TrayRecord> dbRecords = m_database->loadTrayRecords("ED2");
-            for (const TrayRecord &dbRecord : dbRecords) {
-                if (dbRecord.recordTime == record.recordTime 
-                    && dbRecord.modelType == record.modelType 
-                    && dbRecord.operation == record.operation) {
-                    dbStatus = dbRecord.status;
-                    // 同时保存到映射中，避免重复查询
-                    m_ed2RecordStatusMap[statusKey] = dbStatus;
-                    break;
+            // 如果映射中没有，检查是否有保存的状态（运行时状态）
+            // 注意：对于新创建的记录，状态映射可能还没有更新（因为saveTrayRecordToDatabase在addTableRow之后调用）
+            // 所以必须使用m_ed2ExitStatus来获取状态
+            if (!m_ed2ExitStatus.isEmpty()) {
+                // 使用保存的状态，并立即更新到映射中，这样后续查询就能找到
+                dbStatus = m_ed2ExitStatus;
+                m_ed2RecordStatusMap[statusKey] = dbStatus;
+            } else {
+                // 如果映射和m_ed2ExitStatus都没有，尝试从数据库查询（运行时新增的记录）
+                QList<TrayRecord> dbRecords = m_database->loadTrayRecords("ED2");
+                for (const TrayRecord &dbRecord : dbRecords) {
+                    if (dbRecord.recordTime == record.recordTime 
+                        && dbRecord.modelType == record.modelType 
+                        && dbRecord.operation == record.operation) {
+                        dbStatus = dbRecord.status;
+                        // 同时保存到映射中，避免重复查询
+                        m_ed2RecordStatusMap[statusKey] = dbStatus;
+                        break;
+                    }
                 }
             }
         }
         
-        // 如果从数据库找到了状态，使用数据库的状态
+        // 使用找到的状态
         if (!dbStatus.isEmpty() && (dbStatus == "异常" || dbStatus == "取出")) {
             status = dbStatus;
         } else {
-        // 如果没有从数据库找到，检查是否有保存的异常状态（运行时状态）
-        // 注意：这里不清除状态，因为saveTrayRecordToDatabase还需要使用
-        if (!m_ed2ExitStatus.isEmpty() && m_ed2ExitStatus == "异常") {
-            status = "异常";
-        } else {
-                // 如果没有保存的状态，检查位置数据是否有异常状态
-                QList<PositionData> positionData = m_database->loadPositionData("ED2");
-                QString positionStr = record.position;
-                int pos = -1;
-                
-                // 提取位置编号（可能是"位置X"或"入口"/"出口"）
-                if (positionStr.contains("位置")) {
-                    QString numStr = positionStr.mid(2);  // 去掉"位置"前缀
-                    pos = numStr.toInt();
-                } else if (positionStr == "入口") {
-                    // 入口操作，查找位置29（入口位置）
-                    pos = 29;
-                } else if (positionStr == "出口") {
-                    // 出口操作，查找位置0（出口位置）
-                    pos = 0;
-                }
-                
-                // 从位置数据中查找状态（取出时检查出口位置是否有异常）
-                bool foundAbnormal = false;
-                if (pos >= 0) {
-                    for (const PositionData &posData : positionData) {
-                        if (posData.position == pos && !posData.isEmpty && posData.modelType == record.modelType) {
-                            if (posData.status == "异常") {
-                                foundAbnormal = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                
-                // 如果找到异常状态，显示"异常"，否则显示"取出"
-                status = foundAbnormal ? "异常" : "取出";
-            }
+            // 如果都没有找到，默认显示"取出"
+            status = "取出";
         }
     } else {
         // 其他操作：使用操作类型作为状态
@@ -903,66 +904,39 @@ void MainWindow::addED3TableRow(const DataModel::TrayRecord &record)
                            .arg(record.modelType)
                            .arg(record.operation);
         
-        // 首先尝试从状态映射中获取状态（加载数据时保存的）
+        // 首先尝试从状态映射中获取状态（加载数据时保存的，或saveTrayRecordToDatabase中更新的）
         if (m_ed3RecordStatusMap.contains(statusKey)) {
             dbStatus = m_ed3RecordStatusMap[statusKey];
         } else {
-            // 如果映射中没有，尝试从数据库查询（运行时新增的记录）
-            QList<TrayRecord> dbRecords = m_database->loadTrayRecords("ED3");
-            for (const TrayRecord &dbRecord : dbRecords) {
-                if (dbRecord.recordTime == record.recordTime 
-                    && dbRecord.modelType == record.modelType 
-                    && dbRecord.operation == record.operation) {
-                    dbStatus = dbRecord.status;
-                    // 同时保存到映射中，避免重复查询
-                    m_ed3RecordStatusMap[statusKey] = dbStatus;
-                    break;
+            // 如果映射中没有，检查是否有保存的状态（运行时状态）
+            // 注意：对于新创建的记录，状态映射可能还没有更新（因为saveTrayRecordToDatabase在addED3TableRow之后调用）
+            // 所以必须使用m_ed3ExitStatus来获取状态
+            if (!m_ed3ExitStatus.isEmpty()) {
+                // 使用保存的状态，并立即更新到映射中，这样后续查询就能找到
+                dbStatus = m_ed3ExitStatus;
+                m_ed3RecordStatusMap[statusKey] = dbStatus;
+            } else {
+                // 如果映射和m_ed3ExitStatus都没有，尝试从数据库查询（运行时新增的记录）
+                QList<TrayRecord> dbRecords = m_database->loadTrayRecords("ED3");
+                for (const TrayRecord &dbRecord : dbRecords) {
+                    if (dbRecord.recordTime == record.recordTime 
+                        && dbRecord.modelType == record.modelType 
+                        && dbRecord.operation == record.operation) {
+                        dbStatus = dbRecord.status;
+                        // 同时保存到映射中，避免重复查询
+                        m_ed3RecordStatusMap[statusKey] = dbStatus;
+                        break;
+                    }
                 }
             }
         }
         
-        // 如果从数据库找到了状态，使用数据库的状态
+        // 使用找到的状态
         if (!dbStatus.isEmpty() && (dbStatus == "异常" || dbStatus == "取出")) {
             status = dbStatus;
         } else {
-        // 如果没有从数据库找到，检查是否有保存的异常状态（运行时状态）
-        // 注意：这里不清除状态，因为saveTrayRecordToDatabase还需要使用
-        if (!m_ed3ExitStatus.isEmpty() && m_ed3ExitStatus == "异常") {
-            status = "异常";
-        } else {
-                // 如果没有保存的状态，检查位置数据是否有异常状态
-                QList<PositionData> positionData = m_database->loadPositionData("ED3");
-                QString positionStr = record.position;
-                int pos = -1;
-                
-                // 提取位置编号（可能是"位置X"或"入口"/"出口"）
-                if (positionStr.contains("位置")) {
-                    QString numStr = positionStr.mid(2);  // 去掉"位置"前缀
-                    pos = numStr.toInt();
-                } else if (positionStr == "入口") {
-                    // 入口操作，查找位置29（入口位置）
-                    pos = 29;
-                } else if (positionStr == "出口") {
-                    // 出口操作，查找位置0（出口位置）
-                    pos = 0;
-                }
-                
-                // 从位置数据中查找状态（取出时检查出口位置是否有异常）
-                bool foundAbnormal = false;
-                if (pos >= 0) {
-                    for (const PositionData &posData : positionData) {
-                        if (posData.position == pos && !posData.isEmpty && posData.modelType == record.modelType) {
-                            if (posData.status == "异常") {
-                                foundAbnormal = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                
-                // 如果找到异常状态，显示"异常"，否则显示"取出"
-                status = foundAbnormal ? "异常" : "取出";
-            }
+            // 如果都没有找到，默认显示"取出"
+            status = "取出";
         }
     } else {
         // 其他操作：使用操作类型作为状态
@@ -1879,6 +1853,12 @@ void MainWindow::loadDataFromDatabase()
     // 加载密码
     loadPasswordFromDatabase();
     
+    // 加载AGT滑槽记录
+    loadAgtSlotRecordsFromDatabase();
+    
+    // 加载总装记录
+    loadAssemblyRecordsFromDatabase();
+    
     // 重置加载数据标志
     m_isLoadingData = false;
     
@@ -1951,14 +1931,20 @@ void MainWindow::saveTrayRecordToDatabase(const DataModel::TrayRecord &record)
         status = "进入";
     } else if (record.operation.contains("送出") || record.operation.contains("取出")) {
         // 取出操作：检查是否有保存的异常状态
-        // 优先使用保存的取出状态（从checkAndRemoveAbnormalExit中保存）
+        // 优先使用保存的取出状态（从onED2DataExitedWithStatus或onED3DataExitedWithStatus中保存）
         QString lineNameForExit = record.lineName.contains("ED3") ? "ED3" : "ED2";
-        if (lineNameForExit == "ED2" && !m_ed2ExitStatus.isEmpty() && m_ed2ExitStatus == "异常") {
-            status = "异常";
-            m_ed2ExitStatus = "";  // 使用后清除（saveTrayRecordToDatabase在addTableRow之后调用）
-        } else if (lineNameForExit == "ED3" && !m_ed3ExitStatus.isEmpty() && m_ed3ExitStatus == "异常") {
-            status = "异常";
-            m_ed3ExitStatus = "";  // 使用后清除（saveTrayRecordToDatabase在addTableRow之后调用）
+        if (lineNameForExit == "ED2" && !m_ed2ExitStatus.isEmpty()) {
+            // 使用保存的状态（可能是"异常"或"取出"）
+            status = m_ed2ExitStatus;
+            // 使用后立即清除，避免影响下一个记录
+            // 注意：removeDataAtExitWithModelMatch可能会连续发出多个信号（先异常，后正常）
+            // 每个信号都会设置m_ed2ExitStatus，所以必须在每个记录保存后立即清除
+            m_ed2ExitStatus = "";
+        } else if (lineNameForExit == "ED3" && !m_ed3ExitStatus.isEmpty()) {
+            // 使用保存的状态（可能是"异常"或"取出"）
+            status = m_ed3ExitStatus;
+            // 使用后立即清除，避免影响下一个记录
+            m_ed3ExitStatus = "";
         } else {
             // 如果没有保存的状态，默认保存"取出"
             status = "取出";
@@ -1978,9 +1964,10 @@ void MainWindow::saveTrayRecordToDatabase(const DataModel::TrayRecord &record)
     }
     
     if (m_database->saveTrayRecord(dbRecord, lineName)) {
-        qCInfo(logData) << QString("%1数据记录已保存到数据库").arg(lineName);
+        qCInfo(logData) << QString("%1数据记录已保存到数据库 - 状态:%2").arg(lineName).arg(status);
         
         // 更新状态映射，确保新记录的状态也能正确显示
+        // 注意：必须在保存到数据库后立即更新映射，这样addTableRow中的查询就能找到正确的状态
         QString statusKey = QString("%1|%2|%3")
                            .arg(record.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
                            .arg(record.modelType)
@@ -3177,5 +3164,490 @@ void MainWindow::saveAgtSlotRecordToDatabase(const AgtSlotRecord &record)
                         .arg(record.status).arg(record.recordTime.toString("yyyy-MM-dd hh:mm:ss"));
     } else {
         qCWarning(logData) << "AGT滑槽记录保存失败";
+    }
+}
+
+// 总装记录相关方法实现
+void MainWindow::setupAssemblyTable()
+{
+    // 设置总装记录表格属性
+    ui->tableWidget_assembly->setAlternatingRowColors(true);
+    ui->tableWidget_assembly->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tableWidget_assembly->setSortingEnabled(true);
+    
+    // 设置总装记录表头
+    QStringList assemblyHeaders;
+    assemblyHeaders << "车型代码" << "车型名称" << "日期";
+    ui->tableWidget_assembly->setHorizontalHeaderLabels(assemblyHeaders);
+    
+    // 设置总装记录表格列宽
+    ui->tableWidget_assembly->setColumnWidth(0, 120); // 车型代码
+    ui->tableWidget_assembly->setColumnWidth(1, 150); // 车型名称
+    ui->tableWidget_assembly->setColumnWidth(2, 150); // 日期
+}
+
+void MainWindow::loadAssemblyRecordsFromDatabase()
+{
+    qCInfo(logData) << "从数据库加载总装记录";
+    
+    QList<AssemblyRecord> records = m_database->loadAssemblyRecords();
+    
+    for (const AssemblyRecord &record : records) {
+        addAssemblyRecordToTable(record);
+    }
+    
+    qCInfo(logData) << QString("加载了%1条总装记录").arg(records.size());
+}
+
+void MainWindow::addAssemblyRecordToTable(const AssemblyRecord &record)
+{
+    int row = ui->tableWidget_assembly->rowCount();
+    ui->tableWidget_assembly->insertRow(row);
+    
+    // 车型代码
+    ui->tableWidget_assembly->setItem(row, 0, new QTableWidgetItem(record.modelCode));
+    
+    // 车型名称
+    ui->tableWidget_assembly->setItem(row, 1, new QTableWidgetItem(record.modelName));
+    
+    // 日期时间（格式化为 yyyy-MM-dd hh:mm:ss）
+    QString dateTimeStr = record.recordDateTime.toString("yyyy-MM-dd hh:mm:ss");
+    ui->tableWidget_assembly->setItem(row, 2, new QTableWidgetItem(dateTimeStr));
+}
+
+void MainWindow::saveAssemblyRecordToDatabase(const AssemblyRecord &record)
+{
+    if (m_database->saveAssemblyRecord(record)) {
+        qCInfo(logData) << QString("总装记录已保存 - 车型代码:%1, 车型名称:%2, 日期时间:%3")
+                        .arg(record.modelCode).arg(record.modelName).arg(record.recordDateTime.toString("yyyy-MM-dd hh:mm:ss"));
+    } else {
+        qCWarning(logData) << "总装记录保存失败";
+    }
+}
+
+// 新协议数据处理
+void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList<unsigned int> &agtModelCodes,
+                                         unsigned char ed2Status, unsigned int ed2EntryModelCode, unsigned int ed2ExitModelCode,
+                                         unsigned char ed3Status, unsigned int ed3EntryModelCode, unsigned int ed3ExitModelCode,
+                                         unsigned char assemblyStatus, unsigned int assembly1ModelCode, unsigned int assembly2ModelCode, unsigned int assembly3ModelCode,
+                                         const QString &timestamp)
+{
+    qCInfo(logData) << QString("新协议数据解析 - AGT滑槽:%1, ED2:0x%2, ED3:0x%3, 总装:0x%4")
+                    .arg(QString(agtSlots.toHex(' ').toUpper()))
+                    .arg(ed2Status, 2, 16, QChar('0'))
+                    .arg(ed3Status, 2, 16, QChar('0'))
+                    .arg(assemblyStatus, 2, 16, QChar('0'));
+    
+    QDateTime recordTime = QDateTime::fromString(timestamp, "yyyy-MM-dd hh:mm:ss");
+    
+    // 1. 处理AGT滑槽记录（字节5-10，索引4-9）
+    // 每个字节4种状态：1=实托盘搬入，2=实托盘搬出，4=空托盘搬入，8=空托盘搬出
+    // 如果状态字节为0x00，则不处理对应的车型代码
+    for (int i = 0; i < agtSlots.size() && i < 6; i++) {
+        unsigned char slotStatus = static_cast<unsigned char>(agtSlots.at(i));
+        
+        if (slotStatus == 0x00) {
+            continue;  // 状态字节为0，无操作，跳过（不处理对应的车型代码）
+        }
+        
+        // 状态字节不为0，先解析对应的车型代码
+        unsigned int modelCode = 0;
+        if (i < agtModelCodes.size()) {
+            modelCode = agtModelCodes[i];
+        }
+        
+        // 如果车型代码为0，跳过
+        if (modelCode == 0) {
+            qCWarning(logData) << QString("AGT滑槽%1 - 状态字节不为0，但车型代码为0，跳过").arg(i + 1);
+            continue;
+        }
+        
+        // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
+        QString modelCodeStr = QString::number(modelCode, 16).toUpper();
+        
+        // 对比是否是车型管理保存的车型代码（使用十六进制格式匹配）
+        if (!m_modelManager->hasModel(modelCodeStr)) {
+            // 如果不存在，就跳过
+            qCWarning(logData) << QString("AGT滑槽%1 - 车型代码0x%2不在车型管理中，跳过")
+                              .arg(i + 1).arg(modelCodeStr);
+            continue;
+        }
+        
+        // 如果存在，获取车型信息
+        ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+        QString modelName = modelInfo.name;
+        
+        qCInfo(logData) << QString("AGT滑槽%1 - 车型代码:0x%2, 车型名称:%3, 状态字节:0x%4")
+                       .arg(i + 1).arg(modelCodeStr).arg(modelName)
+                       .arg(slotStatus, 2, 16, QChar('0')).toUpper();
+        
+        // 解析状态位（可能同时有多个状态）
+        QStringList statusList;
+        if (slotStatus & 0x01) statusList << "实托盘搬入";
+        if (slotStatus & 0x02) statusList << "实托盘搬出";
+        if (slotStatus & 0x04) statusList << "空托盘搬入";
+        if (slotStatus & 0x08) statusList << "空托盘搬出";
+        
+        // 对于每个状态，创建AGT滑槽记录
+        for (const QString &status : statusList) {
+            AgtSlotRecord agtRecord;
+            agtRecord.modelCode = modelCodeStr;
+            agtRecord.modelName = modelName;
+            agtRecord.status = status;
+            agtRecord.recordTime = recordTime;
+            
+            // 保存到数据库并添加到表格
+            saveAgtSlotRecordToDatabase(agtRecord);
+            addAgtSlotRecordToTable(agtRecord);
+            
+            qCInfo(logData) << QString("AGT滑槽记录已创建 - 滑槽:%1, 车型代码:0x%2, 车型名称:%3, 状态:%4, 时间:%5")
+                           .arg(i + 1).arg(modelCodeStr).arg(modelName).arg(status)
+                           .arg(recordTime.toString("yyyy-MM-dd hh:mm:ss"));
+        }
+    }
+    
+    // 2. 处理ED2状态（字节11，索引10）
+    // 1=入口（进入），2=出口（取出），3=同时入口出口（优先处理取出，再处理进入）
+    // 如果状态字节为0x00，则不处理ED2的车型代码
+    if (ed2Status != 0x00) {
+        // 如果状态是3（同时进入取出），优先处理取出，然后再处理进入
+        // 因为进入会导致ED的托盘会往前移动
+        if (ed2Status == 0x03) {
+            // 先处理出口（取出）
+            if (ed2ExitModelCode > 0) {
+                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
+                QString modelCodeStr = QString::number(ed2ExitModelCode, 16).toUpper();
+                if (m_modelManager->hasModel(modelCodeStr)) {
+                    ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    
+                    // 从可视化界面移除（会自动发出dataExitedWithStatus信号，触发onED2DataExitedWithStatus创建记录）
+                    bool removed = ui->ed2LineWidget->removeDataAtExitWithModelMatch(modelInfo.name);
+                    
+                    if (removed) {
+                        // removeDataAtExitWithModelMatch会自动发出dataExitedWithStatus信号
+                        // 该信号会触发onED2DataExitedWithStatus槽函数，自动创建记录和更新库区
+                        // 所以这里不需要再手动创建记录和更新库区
+                        qCInfo(logData) << QString("ED2出口（取出）已处理 - 车型代码:0x%1, 车型名称:%2（由信号自动创建记录）")
+                                       .arg(modelCodeStr).arg(modelInfo.name);
+                    } else {
+                        qCWarning(logData) << QString("ED2出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
+                    }
+                } else {
+                    qCWarning(logData) << QString("ED2出口 - 车型代码0x%1不在车型管理中，跳过")
+                                      .arg(QString::number(ed2ExitModelCode, 16).toUpper());
+                }
+            }
+            
+            // 再处理入口（进入）
+            if (ed2EntryModelCode > 0) {
+                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
+                QString modelCodeStr = QString::number(ed2EntryModelCode, 16).toUpper();
+                if (m_modelManager->hasModel(modelCodeStr)) {
+                    ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    
+                    // 创建ED2记录
+                    DataModel::TrayRecord record;
+                    record.recordTime = recordTime;
+                    record.lineName = "ED2生产线";
+                    record.position = "入口";
+                    record.trayType = "满托盘";
+                    record.modelType = modelInfo.name;
+                    record.operation = "送入";
+                    
+                    m_dataModel->addRecord(record);
+                    
+                    // 更新可视化界面（进入会导致托盘往前移动）
+                    ui->ed2LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
+                    savePositionDataToDatabase();
+                    checkAndRemoveAbnormalExit("ED2");
+                    
+                    qCInfo(logData) << QString("ED2入口（进入）已处理 - 车型代码:0x%1, 车型名称:%2")
+                                   .arg(modelCodeStr).arg(modelInfo.name);
+                } else {
+                    qCWarning(logData) << QString("ED2入口 - 车型代码0x%1不在车型管理中，跳过")
+                                      .arg(QString::number(ed2EntryModelCode, 16).toUpper());
+                }
+            }
+        } else if (ed2Status == 0x01) {
+            // 状态1：处理进入
+            if (ed2EntryModelCode > 0) {
+                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
+                QString modelCodeStr = QString::number(ed2EntryModelCode, 16).toUpper();
+                if (m_modelManager->hasModel(modelCodeStr)) {
+                    ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    
+                    // 创建ED2记录
+                    DataModel::TrayRecord record;
+                    record.recordTime = recordTime;
+                    record.lineName = "ED2生产线";
+                    record.position = "入口";
+                    record.trayType = "满托盘";
+                    record.modelType = modelInfo.name;
+                    record.operation = "送入";
+                    
+                    m_dataModel->addRecord(record);
+                    
+                    // 更新可视化界面
+                    ui->ed2LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
+                    savePositionDataToDatabase();
+                    checkAndRemoveAbnormalExit("ED2");
+                    
+                    qCInfo(logData) << QString("ED2入口（进入）已处理 - 车型代码:0x%1, 车型名称:%2")
+                                   .arg(modelCodeStr).arg(modelInfo.name);
+                } else {
+                    qCWarning(logData) << QString("ED2入口 - 车型代码0x%1不在车型管理中，跳过")
+                                      .arg(QString::number(ed2EntryModelCode, 16).toUpper());
+                }
+            }
+        } else if (ed2Status == 0x02) {
+            // 状态2：处理取出
+            if (ed2ExitModelCode > 0) {
+                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
+                QString modelCodeStr = QString::number(ed2ExitModelCode, 16).toUpper();
+                if (m_modelManager->hasModel(modelCodeStr)) {
+                    ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    
+                    // 从可视化界面移除（会自动发出dataExitedWithStatus信号，触发onED2DataExitedWithStatus创建记录）
+                    bool removed = ui->ed2LineWidget->removeDataAtExitWithModelMatch(modelInfo.name);
+                    
+                    if (removed) {
+                        // removeDataAtExitWithModelMatch会自动发出dataExitedWithStatus信号
+                        // 该信号会触发onED2DataExitedWithStatus槽函数，自动创建记录和更新库区
+                        // 所以这里不需要再手动创建记录和更新库区
+                        qCInfo(logData) << QString("ED2出口（取出）已处理 - 车型代码:0x%1, 车型名称:%2（由信号自动创建记录）")
+                                       .arg(modelCodeStr).arg(modelInfo.name);
+                    } else {
+                        qCWarning(logData) << QString("ED2出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
+                    }
+                } else {
+                    qCWarning(logData) << QString("ED2出口 - 车型代码0x%1不在车型管理中，跳过")
+                                      .arg(QString::number(ed2ExitModelCode, 16).toUpper());
+                }
+            }
+        }
+    }
+    
+    // 3. 处理ED3状态（字节12，索引11）
+    // 1=入口（进入），2=出口（取出），3=同时入口出口（优先处理取出，再处理进入）
+    // 如果状态字节为0x00，则不处理ED3的车型代码
+    if (ed3Status != 0x00) {
+        // 如果状态是3（同时进入取出），优先处理取出，然后再处理进入
+        // 因为进入会导致ED的托盘会往前移动
+        if (ed3Status == 0x03) {
+            // 先处理出口（取出）
+            if (ed3ExitModelCode > 0) {
+                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
+                QString modelCodeStr = QString::number(ed3ExitModelCode, 16).toUpper();
+                if (m_modelManager->hasModel(modelCodeStr)) {
+                    ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    
+                    // 从可视化界面移除（会自动发出dataExitedWithStatus信号，触发onED3DataExitedWithStatus创建记录）
+                    bool removed = ui->ed3LineWidget->removeDataAtExitWithModelMatch(modelInfo.name);
+                    
+                    if (removed) {
+                        // removeDataAtExitWithModelMatch会自动发出dataExitedWithStatus信号
+                        // 该信号会触发onED3DataExitedWithStatus槽函数，自动创建记录和更新库区
+                        // 所以这里不需要再手动创建记录和更新库区
+                        qCInfo(logData) << QString("ED3出口（取出）已处理 - 车型代码:0x%1, 车型名称:%2（由信号自动创建记录）")
+                                       .arg(modelCodeStr).arg(modelInfo.name);
+                    } else {
+                        qCWarning(logData) << QString("ED3出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
+                    }
+                } else {
+                    qCWarning(logData) << QString("ED3出口 - 车型代码0x%1不在车型管理中，跳过")
+                                      .arg(QString::number(ed3ExitModelCode, 16).toUpper());
+                }
+            }
+            
+            // 再处理入口（进入）
+            if (ed3EntryModelCode > 0) {
+                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
+                QString modelCodeStr = QString::number(ed3EntryModelCode, 16).toUpper();
+                if (m_modelManager->hasModel(modelCodeStr)) {
+                    ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    
+                    // 创建ED3记录
+                    DataModel::TrayRecord record;
+                    record.recordTime = recordTime;
+                    record.lineName = "ED3生产线";
+                    record.position = "入口";
+                    record.trayType = "满托盘";
+                    record.modelType = modelInfo.name;
+                    record.operation = "投入";
+                    
+                    m_dataModelED3->addRecord(record);
+                    
+                    // 更新可视化界面（进入会导致托盘往前移动）
+                    ui->ed3LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
+                    saveED3PositionDataToDatabase();
+                    checkAndRemoveAbnormalExit("ED3");
+                    
+                    qCInfo(logData) << QString("ED3入口（进入）已处理 - 车型代码:0x%1, 车型名称:%2")
+                                   .arg(modelCodeStr).arg(modelInfo.name);
+                } else {
+                    qCWarning(logData) << QString("ED3入口 - 车型代码0x%1不在车型管理中，跳过")
+                                      .arg(QString::number(ed3EntryModelCode, 16).toUpper());
+                }
+            }
+        } else if (ed3Status == 0x01) {
+            // 状态1：处理进入
+            if (ed3EntryModelCode > 0) {
+                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
+                QString modelCodeStr = QString::number(ed3EntryModelCode, 16).toUpper();
+                if (m_modelManager->hasModel(modelCodeStr)) {
+                    ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    
+                    // 创建ED3记录
+                    DataModel::TrayRecord record;
+                    record.recordTime = recordTime;
+                    record.lineName = "ED3生产线";
+                    record.position = "入口";
+                    record.trayType = "满托盘";
+                    record.modelType = modelInfo.name;
+                    record.operation = "投入";
+                    
+                    m_dataModelED3->addRecord(record);
+                    
+                    // 更新可视化界面
+                    ui->ed3LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
+                    saveED3PositionDataToDatabase();
+                    checkAndRemoveAbnormalExit("ED3");
+                    
+                    qCInfo(logData) << QString("ED3入口（进入）已处理 - 车型代码:0x%1, 车型名称:%2")
+                                   .arg(modelCodeStr).arg(modelInfo.name);
+                } else {
+                    qCWarning(logData) << QString("ED3入口 - 车型代码0x%1不在车型管理中，跳过")
+                                      .arg(QString::number(ed3EntryModelCode, 16).toUpper());
+                }
+            }
+        } else if (ed3Status == 0x02) {
+            // 状态2：处理取出
+            if (ed3ExitModelCode > 0) {
+                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
+                QString modelCodeStr = QString::number(ed3ExitModelCode, 16).toUpper();
+                if (m_modelManager->hasModel(modelCodeStr)) {
+                    ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    
+                    // 从可视化界面移除（会自动发出dataExitedWithStatus信号，触发onED3DataExitedWithStatus创建记录）
+                    bool removed = ui->ed3LineWidget->removeDataAtExitWithModelMatch(modelInfo.name);
+                    
+                    if (removed) {
+                        // removeDataAtExitWithModelMatch会自动发出dataExitedWithStatus信号
+                        // 该信号会触发onED3DataExitedWithStatus槽函数，自动创建记录和更新库区
+                        // 所以这里不需要再手动创建记录和更新库区
+                        qCInfo(logData) << QString("ED3出口（取出）已处理 - 车型代码:0x%1, 车型名称:%2（由信号自动创建记录）")
+                                       .arg(modelCodeStr).arg(modelInfo.name);
+                    } else {
+                        qCWarning(logData) << QString("ED3出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
+                    }
+                } else {
+                    qCWarning(logData) << QString("ED3出口 - 车型代码0x%1不在车型管理中，跳过")
+                                      .arg(QString::number(ed3ExitModelCode, 16).toUpper());
+                }
+            }
+        }
+    }
+    
+    // 4. 处理总装记录（字节13，索引12）
+    // 位标志：1=总装1（bit 0），2=总装2（bit 1），4=总装3（bit 2）
+    // 重要规则：只有当状态字节的对应位为1时，才处理对应的车型代码
+    if (assemblyStatus != 0x00) {
+        qCInfo(logData) << QString("总装状态字节: 0x%1").arg(assemblyStatus, 2, 16, QChar('0')).toUpper();
+        
+        // 解析位标志
+        bool assembly1 = (assemblyStatus & 0x01) != 0;  // 总装1状态位（bit 0）
+        bool assembly2 = (assemblyStatus & 0x02) != 0;  // 总装2状态位（bit 1）
+        bool assembly3 = (assemblyStatus & 0x04) != 0;  // 总装3状态位（bit 2）
+        
+        qCInfo(logData) << QString("总装位标志 - 总装1:%1, 总装2:%2, 总装3:%3")
+                       .arg(assembly1 ? "触发" : "未触发")
+                       .arg(assembly2 ? "触发" : "未触发")
+                       .arg(assembly3 ? "触发" : "未触发");
+        
+        // 处理总装1（只有状态位为1且车型代码大于0时才处理）
+        if (assembly1) {
+            if (assembly1ModelCode > 0) {
+                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
+                QString modelCodeStr = QString::number(assembly1ModelCode, 16).toUpper();
+                QString modelName = "未知车型";
+                
+                if (m_modelManager->hasModel(modelCodeStr)) {
+                    ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    modelName = modelInfo.name;
+                } else {
+                    modelName = QString("车型0x%1").arg(modelCodeStr);
+                }
+                
+                qCInfo(logData) << QString("总装1触发 - 车型代码:0x%1, 车型名称:%2").arg(modelCodeStr).arg(modelName);
+                
+                AssemblyRecord record;
+                record.modelCode = modelCodeStr;
+                record.modelName = modelName;
+                record.recordDateTime = recordTime;
+                
+                saveAssemblyRecordToDatabase(record);
+                addAssemblyRecordToTable(record);
+            } else {
+                qCWarning(logData) << "总装1状态位为1，但车型代码为0，跳过处理";
+            }
+        }
+        
+        // 处理总装2（只有状态位为1且车型代码大于0时才处理）
+        if (assembly2) {
+            if (assembly2ModelCode > 0) {
+                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
+                QString modelCodeStr = QString::number(assembly2ModelCode, 16).toUpper();
+                QString modelName = "未知车型";
+                
+                if (m_modelManager->hasModel(modelCodeStr)) {
+                    ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    modelName = modelInfo.name;
+                } else {
+                    modelName = QString("车型0x%1").arg(modelCodeStr);
+                }
+                
+                qCInfo(logData) << QString("总装2触发 - 车型代码:0x%1, 车型名称:%2").arg(modelCodeStr).arg(modelName);
+                
+                AssemblyRecord record;
+                record.modelCode = modelCodeStr;
+                record.modelName = modelName;
+                record.recordDateTime = recordTime;
+                
+                saveAssemblyRecordToDatabase(record);
+                addAssemblyRecordToTable(record);
+            } else {
+                qCWarning(logData) << "总装2状态位为1，但车型代码为0，跳过处理";
+            }
+        }
+        
+        // 处理总装3（只有状态位为1且车型代码大于0时才处理）
+        if (assembly3) {
+            if (assembly3ModelCode > 0) {
+                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
+                QString modelCodeStr = QString::number(assembly3ModelCode, 16).toUpper();
+                QString modelName = "未知车型";
+                
+                if (m_modelManager->hasModel(modelCodeStr)) {
+                    ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    modelName = modelInfo.name;
+                } else {
+                    modelName = QString("车型0x%1").arg(modelCodeStr);
+                }
+                
+                qCInfo(logData) << QString("总装3触发 - 车型代码:0x%1, 车型名称:%2").arg(modelCodeStr).arg(modelName);
+                
+                AssemblyRecord record;
+                record.modelCode = modelCodeStr;
+                record.modelName = modelName;
+                record.recordDateTime = recordTime;
+                
+                saveAssemblyRecordToDatabase(record);
+                addAssemblyRecordToTable(record);
+            } else {
+                qCWarning(logData) << "总装3状态位为1，但车型代码为0，跳过处理";
+            }
+        }
+    } else {
+        qCInfo(logData) << "总装状态字节为0x00，不处理总装记录";
     }
 }

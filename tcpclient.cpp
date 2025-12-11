@@ -235,144 +235,117 @@ void TcpClient::processHexData(const QByteArray &data)
         return;
     }
     
-    // 检查前4个字节是否为固定的 60 00 42 00
+    // 检查前4个字节是否为固定的 60 00 4A 00
     QByteArray header = data.left(4);
-    QByteArray expectedHeader = QByteArray::fromHex("60004200");
+    QByteArray expectedHeader = QByteArray::fromHex("60004A00");
     
     if (header != expectedHeader) {
-        QString errorMsg = QString("接收数据头部不匹配，期望: 60 00 42 00，实际: %1")
+        QString errorMsg = QString("接收数据头部不匹配，期望: 60 00 4A 00，实际: %1")
                           .arg(header.toHex(' ').toUpper());
         appendToLog(errorMsg, true);
         qWarning() << errorMsg;
         return;
     }
     
-    qDebug() << "数据格式验证通过，开始解析数据";
+    qDebug() << "数据格式验证通过，开始解析新协议数据";
     
-    // 解析第5个字节（载荷的第1个字节）
-    unsigned char statusByte = static_cast<unsigned char>(data.at(4));
-    QString statusDescription;
-    unsigned int value1 = 0, value2 = 0;
-    
-    switch (statusByte) {
-        case 0x00:
-            statusDescription = "空";
-            appendToLog(QString("状态: %1 (0x%2) - 空").arg(statusByte).arg(statusByte, 2, 16, QChar('0')).toUpper(), false);
-            break;
-        case 0x01:
-            statusDescription = "满托送入";
-            appendToLog(QString("状态: %1 (0x%2) - 满托送入").arg(statusByte).arg(statusByte, 2, 16, QChar('0')).toUpper(), false);
-            break;
-        case 0x04:
-            statusDescription = "满托送出";
-            appendToLog(QString("状态: %1 (0x%2) - 满托送出").arg(statusByte).arg(statusByte, 2, 16, QChar('0')).toUpper(), false);
-            break;
-        default:
-            statusDescription = QString("未知状态(0x%1)").arg(statusByte, 2, 16, QChar('0')).toUpper();
-            appendToLog(QString("状态: %1 (0x%2) - 未知状态").arg(statusByte).arg(statusByte, 2, 16, QChar('0')).toUpper(), true);
-            break;
+    // 检查数据长度是否为70字节（总长度固定为70字节）
+    if (data.size() != 70) {
+        QString errorMsg = QString("接收数据长度不正确: %1 字节，期望: 70 字节").arg(data.size());
+        appendToLog(errorMsg, true);
+        qWarning() << errorMsg;
+        return;
     }
     
-    // 如果状态不为00，解析第7-8字节和第9-10字节
-    if (statusByte != 0x00) {
-        // 检查数据长度是否足够
-        if (data.size() >= 10) {
-            // 解析第7-8字节（高低位颠倒组合）- 滑槽1的车型
-            unsigned char byte7 = static_cast<unsigned char>(data.at(6));  // 第7字节
-            unsigned char byte8 = static_cast<unsigned char>(data.at(7));  // 第8字节
-            value1 = (byte8 << 8) | byte7;  // 高低位颠倒组合
-            
-            // 解析第9-10字节（高低位颠倒组合）- 滑槽2的车型
-            unsigned char byte9 = static_cast<unsigned char>(data.at(8));  // 第9字节
-            unsigned char byte10 = static_cast<unsigned char>(data.at(9)); // 第10字节
-            value2 = (byte10 << 8) | byte9;  // 高低位颠倒组合
-            
-            appendToLog(QString("滑槽1车型: 0x%1%2 (DEC: %3)").arg(byte8, 2, 16, QChar('0')).arg(byte7, 2, 16, QChar('0')).arg(value1).toUpper(), false);
-            appendToLog(QString("滑槽2车型: 0x%1%2 (DEC: %3)").arg(byte10, 2, 16, QChar('0')).arg(byte9, 2, 16, QChar('0')).arg(value2).toUpper(), false);
-            
-            // 打印组合后的值
-            appendToLog(QString("解析结果 - 状态: %1, 滑槽1车型: %2, 滑槽2车型: %3").arg(statusDescription).arg(value1, 4, 16, QChar('0')).arg(value2, 4, 16, QChar('0')).toUpper(), false);
-        } else {
-            appendToLog("数据长度不足，无法解析第7-10字节", true);
-        }
-    } else {
-        appendToLog("状态为空，跳过第7-10字节解析", false);
+    // 解析第五到第十字节（索引4-9）：AGT滑槽记录，每个字节4种状态
+    // 1=实托盘搬入，2=实托盘搬出，4=空托盘搬入，8=空托盘搬出
+    QByteArray agtSlots = data.mid(4, 6);  // 提取6个字节
+    
+    // 解析第十一、十二字节（索引10-11）：ED2和ED3状态
+    // 1=入口，2=出口，3=同时入口出口
+    unsigned char ed2Status = static_cast<unsigned char>(data.at(10));
+    unsigned char ed3Status = static_cast<unsigned char>(data.at(11));
+    
+    // 解析第十三字节（索引12）：总装记录，位标志
+    // 1=总装1，2=总装2，4=总装3（可能组合，如3=总装1+总装2，5=总装1+总装3，7=总装1+总装2+总装3）
+    unsigned char assemblyStatus = static_cast<unsigned char>(data.at(12));
+    
+    // 解析车型代码（每个车型占2个字节，高低位颠倒）
+    // 第15-16字节（索引14-15）：第一个AGT滑槽记录的车型
+    // 第17-18字节（索引16-17）：第二个AGT滑槽记录的车型
+    // 第19-20字节（索引18-19）：第三个AGT滑槽记录的车型
+    // 第21-22字节（索引20-21）：第四个AGT滑槽记录的车型
+    // 第23-24字节（索引22-23）：第五个AGT滑槽记录的车型
+    // 第25-26字节（索引24-25）：第六个AGT滑槽记录的车型
+    // 第27-28字节（索引26-27）：ED2入口车型
+    // 第29-30字节（索引28-29）：ED2出口车型
+    // 第31-32字节（索引30-31）：ED3入口车型
+    // 第33-34字节（索引32-33）：ED3出口车型
+    // 第35-36字节（索引34-35）：总装1车型
+    // 第37-38字节（索引36-37）：总装2车型
+    // 第39-40字节（索引38-39）：总装3车型
+    
+    QList<unsigned int> agtModelCodes;
+    for (int i = 0; i < 6; i++) {
+        int baseIndex = 14 + i * 2;  // 从索引14开始，每个车型占2个字节
+        unsigned char lowByte = static_cast<unsigned char>(data.at(baseIndex));
+        unsigned char highByte = static_cast<unsigned char>(data.at(baseIndex + 1));
+        unsigned int modelCode = (highByte << 8) | lowByte;  // 高低位颠倒组合
+        agtModelCodes.append(modelCode);
     }
     
-    // 解析第6个字节（载荷的第2个字节）
-    unsigned char statusByte2 = static_cast<unsigned char>(data.at(5));
-    QString statusDescription2;
-    unsigned int value3 = 0, value4 = 0;
+    // ED2入口车型（索引26-27）
+    unsigned char ed2EntryLow = static_cast<unsigned char>(data.at(26));
+    unsigned char ed2EntryHigh = static_cast<unsigned char>(data.at(27));
+    unsigned int ed2EntryModelCode = (ed2EntryHigh << 8) | ed2EntryLow;
     
-    switch (statusByte2) {
-        case 0x00:
-            statusDescription2 = "空";
-            appendToLog(QString("状态2: %1 (0x%2) - 空").arg(statusByte2).arg(statusByte2, 2, 16, QChar('0')).toUpper(), false);
-            break;
-        case 0x01:
-            statusDescription2 = "空托送入";
-            appendToLog(QString("状态2: %1 (0x%2) - 空托送入").arg(statusByte2).arg(statusByte2, 2, 16, QChar('0')).toUpper(), false);
-            break;
-        case 0x04:
-            statusDescription2 = "空托送出";
-            appendToLog(QString("状态2: %1 (0x%2) - 空托送出").arg(statusByte2).arg(statusByte2, 2, 16, QChar('0')).toUpper(), false);
-            break;
-        default:
-            statusDescription2 = QString("未知状态(0x%1)").arg(statusByte2, 2, 16, QChar('0')).toUpper();
-            appendToLog(QString("状态2: %1 (0x%2) - 未知状态").arg(statusByte2).arg(statusByte2, 2, 16, QChar('0')).toUpper(), true);
-            break;
-    }
+    // ED2出口车型（索引28-29）
+    unsigned char ed2ExitLow = static_cast<unsigned char>(data.at(28));
+    unsigned char ed2ExitHigh = static_cast<unsigned char>(data.at(29));
+    unsigned int ed2ExitModelCode = (ed2ExitHigh << 8) | ed2ExitLow;
     
-    // 如果状态2不为00，解析第39-40字节和第41-42字节
-    if (statusByte2 != 0x00) {
-        // 检查数据长度是否足够
-        if (data.size() >= 42) {
-            // 解析第39-40字节（高低位颠倒组合）
-            unsigned char byte39 = static_cast<unsigned char>(data.at(38)); // 第39字节
-            unsigned char byte40 = static_cast<unsigned char>(data.at(39)); // 第40字节
-            value3 = (byte40 << 8) | byte39;  // 高低位颠倒组合
-            
-            // 解析第41-42字节（高低位颠倒组合）
-            unsigned char byte41 = static_cast<unsigned char>(data.at(40)); // 第41字节
-            unsigned char byte42 = static_cast<unsigned char>(data.at(41)); // 第42字节
-            value4 = (byte42 << 8) | byte41;  // 高低位颠倒组合
-            
-            appendToLog(QString("第39-40字节: 0x%1%2 (DEC: %3)").arg(byte40, 2, 16, QChar('0')).arg(byte39, 2, 16, QChar('0')).arg(value3).toUpper(), false);
-            appendToLog(QString("第41-42字节: 0x%1%2 (DEC: %3)").arg(byte42, 2, 16, QChar('0')).arg(byte41, 2, 16, QChar('0')).arg(value4).toUpper(), false);
-            
-            // 打印组合后的值
-            appendToLog(QString("解析结果2 - 状态: %1, 值3: %2, 值4: %3").arg(statusDescription2).arg(value3, 4, 16, QChar('0')).arg(value4, 4, 16, QChar('0')).toUpper(), false);
-        } else {
-            appendToLog("数据长度不足，无法解析第39-42字节", true);
-        }
-    } else {
-        appendToLog("状态2为空，跳过第39-42字节解析", false);
-    }
+    // ED3入口车型（索引30-31）
+    unsigned char ed3EntryLow = static_cast<unsigned char>(data.at(30));
+    unsigned char ed3EntryHigh = static_cast<unsigned char>(data.at(31));
+    unsigned int ed3EntryModelCode = (ed3EntryHigh << 8) | ed3EntryLow;
     
-    QDateTime now = QDateTime::currentDateTime();
-    bool processStatus1 = false, processStatus2 = false;
-    if (statusByte != 0x00) {
-        if (m_lastStatus1Time.isNull() || m_lastStatus1Time.secsTo(now) >= 5) {
-            processStatus1 = true;
-            m_lastStatus1Time = now;
-        } else {
-            appendToLog("第5字节5秒内已处理，忽略本次数据");
-        }
+    // ED3出口车型（索引32-33）
+    unsigned char ed3ExitLow = static_cast<unsigned char>(data.at(32));
+    unsigned char ed3ExitHigh = static_cast<unsigned char>(data.at(33));
+    unsigned int ed3ExitModelCode = (ed3ExitHigh << 8) | ed3ExitLow;
+    
+    // 总装1车型（索引34-35）
+    unsigned char assembly1Low = static_cast<unsigned char>(data.at(34));
+    unsigned char assembly1High = static_cast<unsigned char>(data.at(35));
+    unsigned int assembly1ModelCode = (assembly1High << 8) | assembly1Low;
+    
+    // 总装2车型（索引36-37）
+    unsigned char assembly2Low = static_cast<unsigned char>(data.at(36));
+    unsigned char assembly2High = static_cast<unsigned char>(data.at(37));
+    unsigned int assembly2ModelCode = (assembly2High << 8) | assembly2Low;
+    
+    // 总装3车型（索引38-39）
+    unsigned char assembly3Low = static_cast<unsigned char>(data.at(38));
+    unsigned char assembly3High = static_cast<unsigned char>(data.at(39));
+    unsigned int assembly3ModelCode = (assembly3High << 8) | assembly3Low;
+    
+    // 记录解析结果
+    appendToLog(QString("AGT滑槽记录（字节5-10）: %1").arg(QString(agtSlots.toHex(' ').toUpper())), false);
+    for (int i = 0; i < agtModelCodes.size(); i++) {
+        appendToLog(QString("AGT滑槽%1车型代码: %2").arg(i + 1).arg(agtModelCodes[i]), false);
     }
-    if (statusByte2 != 0x00) {
-        if (m_lastStatus2Time.isNull() || m_lastStatus2Time.secsTo(now) >= 5) {
-            processStatus2 = true;
-            m_lastStatus2Time = now;
-        } else {
-            appendToLog("第6字节5秒内已处理，忽略本次数据");
-        }
-    }
-    // 只有需要处理的才emit
-    if (processStatus1 || processStatus2) {
-        QString currentTime = QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss");
-        emit dataParsed(processStatus1 ? statusByte : 0x00, processStatus1 ? value1 : 0, processStatus1 ? value2 : 0,
-                        processStatus2 ? statusByte2 : 0x00, processStatus2 ? value3 : 0, processStatus2 ? value4 : 0, currentTime);
-    }
+    appendToLog(QString("ED2状态（字节11）: 0x%1, 入口车型: %2, 出口车型: %3")
+                .arg(ed2Status, 2, 16, QChar('0')).arg(ed2EntryModelCode).arg(ed2ExitModelCode).toUpper(), false);
+    appendToLog(QString("ED3状态（字节12）: 0x%1, 入口车型: %2, 出口车型: %3")
+                .arg(ed3Status, 2, 16, QChar('0')).arg(ed3EntryModelCode).arg(ed3ExitModelCode).toUpper(), false);
+    appendToLog(QString("总装记录（字节13）: 0x%1, 总装1车型: %2, 总装2车型: %3, 总装3车型: %4")
+                .arg(assemblyStatus, 2, 16, QChar('0')).arg(assembly1ModelCode).arg(assembly2ModelCode).arg(assembly3ModelCode).toUpper(), false);
+    
+    // 发送新协议数据信号
+    QString currentTime = QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss");
+    emit newProtocolDataParsed(agtSlots, agtModelCodes, ed2Status, ed2EntryModelCode, ed2ExitModelCode,
+                               ed3Status, ed3EntryModelCode, ed3ExitModelCode,
+                               assemblyStatus, assembly1ModelCode, assembly2ModelCode, assembly3ModelCode, currentTime);
 
     // 收到正确数据后立即返回E0 00
     QByteArray ack;

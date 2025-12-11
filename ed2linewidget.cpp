@@ -1,27 +1,13 @@
 #include "ed2linewidget.h"
 #include <QFont>
 #include <QPalette>
-#include <QTimer>
 #include "logger.h"
 
 ED2LineWidget::ED2LineWidget(QWidget *parent)
     : QWidget(parent)
-    , m_mainLayout(nullptr)
-    , m_currentHighlightPosition(-1)
-    , m_runningLightEnabled(true)
 {
-    // 创建流水灯定时器
-    m_runningLightTimer = new QTimer(this);
-    m_runningLightTimer->setInterval(1000);  // 每秒触发一次
-    connect(m_runningLightTimer, &QTimer::timeout, this, &ED2LineWidget::onRunningLightTimer);
-    
     setupUI();
     clearAllData();
-    
-    // 延迟启动流水灯，确保UI完全初始化
-    QTimer::singleShot(500, this, [this]() {
-        startRunningLight();
-    });
 }
 
 void ED2LineWidget::setupUI()
@@ -159,7 +145,7 @@ bool ED2LineWidget::removeDataAtExit()
         // 先清空出口位置的数据
         m_positionData[0] = PositionData(); // 使用默认构造函数清空所有字段
         m_positionLabels[0]->setText("");
-        updateLabelStyle(m_positionLabels[0], 0);
+        m_positionLabels[0]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 10px; }");
         
         qCInfo(logED2) << "ED2线出口数据已移除";
         
@@ -224,7 +210,7 @@ bool ED2LineWidget::removeDataAtExitWithModelMatch(const QString &modelName)
             // 清空当前位置的数据（不向前移动）
             m_positionData[i] = PositionData();
             m_positionLabels[i]->setText("");
-            updateLabelStyle(m_positionLabels[i], i);
+            m_positionLabels[i]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
             
             // 发出数据退出信号（异常车型，传递"异常"状态）
             emit dataExitedWithStatus(modelType, quantity, "异常");
@@ -241,7 +227,7 @@ bool ED2LineWidget::removeDataAtExitWithModelMatch(const QString &modelName)
     // 清空匹配位置的数据（不向前移动）
     m_positionData[firstNormalPosition] = PositionData();
     m_positionLabels[firstNormalPosition]->setText("");
-    updateLabelStyle(m_positionLabels[firstNormalPosition], firstNormalPosition);
+    m_positionLabels[firstNormalPosition]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
     
     qCInfo(logED2) << QString("位置%1的数据已移除，不向前移动").arg(firstNormalPosition);
     
@@ -256,7 +242,7 @@ void ED2LineWidget::clearAllData()
     for (int i = 0; i < 30; ++i) {
         m_positionData[i].isEmpty = true;
         m_positionLabels[i]->setText("");
-        updateLabelStyle(m_positionLabels[i], i);
+        m_positionLabels[i]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
     }
 }
 
@@ -312,7 +298,7 @@ void ED2LineWidget::clearPositionData(int position)
     if (position >= 0 && position < 30) {
         m_positionData[position] = PositionData();  // 使用默认构造函数清空
         m_positionLabels[position]->setText("");
-        updateLabelStyle(m_positionLabels[position], position);
+        m_positionLabels[position]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
         qCInfo(logED2) << QString("位置%1数据已清空").arg(position);
     }
 }
@@ -328,14 +314,14 @@ void ED2LineWidget::moveDataRight()
             updateLabelDisplay(m_positionLabels[i], m_positionData[i].modelType, m_positionData[i].quantity, m_positionData[i].color, status);
         } else {
             m_positionLabels[i]->setText("");
-            updateLabelStyle(m_positionLabels[i], i);
+            m_positionLabels[i]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
         }
     }
     
     // 清空最左边的位置
     m_positionData[0] = PositionData();  // 使用默认构造函数清空所有字段（包括status）
     m_positionLabels[0]->setText("");
-    updateLabelStyle(m_positionLabels[0], 0);
+    m_positionLabels[0]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
 }
 
 void ED2LineWidget::moveDataForward()
@@ -353,14 +339,14 @@ void ED2LineWidget::moveDataForward()
             updateLabelDisplay(m_positionLabels[i], m_positionData[i].modelType, m_positionData[i].quantity, m_positionData[i].color, status);
         } else {
             m_positionLabels[i]->setText("");
-            updateLabelStyle(m_positionLabels[i], i);
+            m_positionLabels[i]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
         }
     }
     
     // 清空入口位置（位置29），为新数据做准备
     m_positionData[29] = PositionData();  // 使用默认构造函数清空所有字段（包括status）
     m_positionLabels[29]->setText("");
-    updateLabelStyle(m_positionLabels[29], 29);
+    m_positionLabels[29]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
 }
 
 void ED2LineWidget::updateLabelDisplay(QLabel *label, const QString &modelType, int quantity, const QString &color, const QString &status)
@@ -368,11 +354,18 @@ void ED2LineWidget::updateLabelDisplay(QLabel *label, const QString &modelType, 
     QString displayText = getDisplayText(modelType, quantity, status);
     label->setText(displayText);
     
-    // 获取位置索引
-    int position = label->property("positionIndex").toInt();
+    // 如果状态为异常，使用红色背景
+    QString bgColor = color;
+    if (status == "异常") {
+        bgColor = "#ff6b6b";  // 红色
+    }
     
-    // 使用updateLabelStyle来更新样式，它会考虑流水灯高亮
-    updateLabelStyle(label, position);
+    // 使用背景颜色
+    QColor qBgColor(bgColor);
+    QString textColor = qBgColor.lightness() > 128 ? "#333" : "white";
+    QString styleSheet = QString("QLabel { background-color: %1; border: 2px solid #333; border-radius: 5px; font-weight: bold; color: %2; font-size: 8px; }")
+                        .arg(bgColor).arg(textColor);
+    label->setStyleSheet(styleSheet);
 }
 
 QString ED2LineWidget::getDisplayText(const QString &modelType, int quantity, const QString &status) const
@@ -408,140 +401,4 @@ void ED2LineWidget::mouseDoubleClickEvent(QMouseEvent *event)
     
     // 如果没有点击到位置标签，调用基类方法
     QWidget::mouseDoubleClickEvent(event);
-}
-
-// 流水灯相关方法
-void ED2LineWidget::startRunningLight()
-{
-    if (m_runningLightEnabled && !m_runningLightTimer->isActive()) {
-        m_currentHighlightPosition = 29;  // 从位置29（入口）开始
-        updateRunningLight();
-        m_runningLightTimer->start();
-        qCInfo(logED2) << "流水灯已启动，从入口开始";
-    }
-}
-
-void ED2LineWidget::stopRunningLight()
-{
-    if (m_runningLightTimer->isActive()) {
-        m_runningLightTimer->stop();
-        // 清除当前高亮
-        if (m_currentHighlightPosition >= 0 && m_currentHighlightPosition < 30) {
-            updateLabelStyle(m_positionLabels[m_currentHighlightPosition], m_currentHighlightPosition);
-        }
-        m_currentHighlightPosition = -1;
-        qCInfo(logED2) << "流水灯已停止";
-    }
-}
-
-void ED2LineWidget::setRunningLightEnabled(bool enabled)
-{
-    m_runningLightEnabled = enabled;
-    if (enabled) {
-        startRunningLight();
-    } else {
-        stopRunningLight();
-    }
-}
-
-void ED2LineWidget::onRunningLightTimer()
-{
-    if (!m_runningLightEnabled) {
-        return;
-    }
-    
-    // 移动到下一个位置（从入口向出口方向，即递减）
-    m_currentHighlightPosition--;
-    
-    // 如果小于位置0，循环回到位置29（入口）
-    if (m_currentHighlightPosition < 0) {
-        m_currentHighlightPosition = 29;
-    }
-    
-    // 更新高亮显示
-    updateRunningLight();
-}
-
-void ED2LineWidget::updateRunningLight()
-{
-    // 清除所有位置的高亮
-    for (int i = 0; i < 30; ++i) {
-        if (m_positionLabels[i]) {
-            updateLabelStyle(m_positionLabels[i], i);
-        }
-    }
-}
-
-QString ED2LineWidget::getNormalStyleSheet(int position) const
-{
-    // 根据位置数据获取正常状态的样式表
-    const PositionData &data = m_positionData[position];
-    
-    if (!data.isEmpty) {
-        // 有数据的位置
-        QString baseColor = data.color;
-        QString borderColor = "#999";
-        QString textColor = "#333";
-        
-        // 如果状态为异常，使用红色背景
-        if (data.status == "异常") {
-            baseColor = "#ff6b6b";
-            textColor = "white";
-        } else {
-            // 根据背景色亮度调整文字颜色
-            QColor qBgColor(baseColor);
-            textColor = qBgColor.lightness() > 128 ? "#333" : "white";
-        }
-        
-        return QString("QLabel { background-color: %1; color: %2; border: 2px solid %3; border-radius: 5px; font-weight: bold; font-size: 8px; }")
-               .arg(baseColor).arg(textColor).arg(borderColor);
-    } else {
-        // 空位置
-        return "QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }";
-    }
-}
-
-QString ED2LineWidget::getHighlightStyleSheet(int position) const
-{
-    // 获取高亮状态的样式表（加粗的黄色边框）
-    const PositionData &data = m_positionData[position];
-    
-    if (!data.isEmpty) {
-        // 有数据的位置
-        QString baseColor = data.color;
-        QString textColor = "#333";
-        
-        // 如果状态为异常，使用红色背景
-        if (data.status == "异常") {
-            baseColor = "#ff6b6b";
-            textColor = "white";
-        } else {
-            // 根据背景色亮度调整文字颜色
-            QColor qBgColor(baseColor);
-            textColor = qBgColor.lightness() > 128 ? "#333" : "white";
-        }
-        
-        return QString("QLabel { background-color: %1; color: %2; border: 4px solid #FFD700; border-radius: 5px; font-weight: bold; font-size: 8px; }")
-               .arg(baseColor).arg(textColor);
-    } else {
-        // 空位置
-        return "QLabel { background-color: #e0e0e0; border: 4px solid #FFD700; border-radius: 5px; font-weight: bold; font-size: 8px; }";
-    }
-}
-
-void ED2LineWidget::updateLabelStyle(QLabel *label, int position)
-{
-    if (!label || position < 0 || position >= 30) {
-        return;
-    }
-    
-    // 如果当前是高亮位置，使用高亮样式
-    if (position == m_currentHighlightPosition && m_runningLightEnabled) {
-        QString style = getHighlightStyleSheet(position);
-        label->setStyleSheet(style);
-    } else {
-        // 否则使用正常样式
-        QString style = getNormalStyleSheet(position);
-        label->setStyleSheet(style);
-    }
 }

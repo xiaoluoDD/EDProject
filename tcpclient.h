@@ -38,6 +38,11 @@ signals:
     void heartbeatReceived();
     void dataParsed(unsigned char status1, unsigned int value1, unsigned int value2,
                    unsigned char status2, unsigned int value3, unsigned int value4, const QString &timestamp);
+    void newProtocolDataParsed(const QByteArray &agtSlots, const QList<unsigned int> &agtModelCodes,
+                               unsigned char ed2Status, unsigned int ed2EntryModelCode, unsigned int ed2ExitModelCode,
+                               unsigned char ed3Status, unsigned int ed3EntryModelCode, unsigned int ed3ExitModelCode,
+                               unsigned char assemblyStatus, unsigned int assembly1ModelCode, unsigned int assembly2ModelCode, unsigned int assembly3ModelCode,
+                               const QString &timestamp);
 
 private slots:
     void onConnected();
