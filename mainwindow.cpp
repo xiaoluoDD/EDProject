@@ -191,6 +191,10 @@ void MainWindow::setupConnections()
     
     // 库区管理标签页切换事件
     connect(ui->tabWidget, &QTabWidget::currentChanged, this, &MainWindow::onTabChanged);
+    
+    // 汇总统计筛选连接
+    connect(ui->pushButton_summary_search, &QPushButton::clicked, this, &MainWindow::onSummarySearchClicked);
+    connect(ui->pushButton_summary_filter_clear, &QPushButton::clicked, this, &MainWindow::onSummaryFilterCleared);
 }
 
 void MainWindow::setupTable()
@@ -218,7 +222,7 @@ void MainWindow::setupTable()
     // 设置车型管理表格属性
     ui->tableWidget_models->setAlternatingRowColors(true);
     ui->tableWidget_models->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tableWidget_models->setSortingEnabled(true);
+    ui->tableWidget_models->setSortingEnabled(false);  // 禁用排序，使用筛选功能
     
     // 设置车型管理表头
     QStringList modelHeaders;
@@ -228,7 +232,7 @@ void MainWindow::setupTable()
     // 设置库区管理表格属性
     ui->tableWidget_warehouse->setAlternatingRowColors(true);
     ui->tableWidget_warehouse->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tableWidget_warehouse->setSortingEnabled(true);
+    ui->tableWidget_warehouse->setSortingEnabled(false);  // 禁用排序，使用筛选功能
     
     // 设置库区管理表头
     QStringList warehouseHeaders;
@@ -251,6 +255,24 @@ void MainWindow::setupTable()
     // 设置总装记录表格
     setupAssemblyTable();
     
+    // 初始化汇总统计筛选条件
+    m_summaryStartTime = QDateTime();
+    m_summaryEndTime = QDateTime();
+    m_summaryModelFilter = "";
+    m_summarySearchPerformed = false;
+    
+    // 初始化汇总统计日期时间选择器（设置为当前时间）
+    QDateTime now = QDateTime::currentDateTime();
+    ui->dateTimeEdit_summary_start->setDateTime(now);
+    ui->dateTimeEdit_summary_end->setDateTime(now);
+    
+    // 初始化汇总统计车型下拉框
+    updateSummaryModelComboBox();
+    
+    // 初始化总装记录汇总统计（显示0，因为还未执行搜索）
+    m_summarySearchPerformed = false;
+    updateAssemblySummary();
+    
     // 初始化车型下拉框
     updateModelComboBox();
 }
@@ -265,6 +287,22 @@ void MainWindow::setupTableFilter()
     connect(ui->tableWidget_ed3_data->horizontalHeader(), &QHeaderView::sectionClicked, 
             this, &MainWindow::onED3TableHeaderClicked);
     
+    // 连接库区管理表格表头点击信号
+    connect(ui->tableWidget_warehouse->horizontalHeader(), &QHeaderView::sectionClicked, 
+            this, &MainWindow::onWarehouseTableHeaderClicked);
+    
+    // 连接车型管理表格表头点击信号
+    connect(ui->tableWidget_models->horizontalHeader(), &QHeaderView::sectionClicked, 
+            this, &MainWindow::onModelsTableHeaderClicked);
+    
+    // 连接AGT滑槽记录表格表头点击信号
+    connect(ui->tableWidget_agt_slot->horizontalHeader(), &QHeaderView::sectionClicked, 
+            this, &MainWindow::onAgtSlotTableHeaderClicked);
+    
+    // 连接总装记录表格表头点击信号
+    connect(ui->tableWidget_assembly->horizontalHeader(), &QHeaderView::sectionClicked, 
+            this, &MainWindow::onAssemblyTableHeaderClicked);
+    
     qCInfo(logUI) << "表格筛选功能已初始化";
 }
 
@@ -276,6 +314,26 @@ void MainWindow::onTableHeaderClicked(int column)
 void MainWindow::onED3TableHeaderClicked(int column)
 {
     showFilterMenu(ui->tableWidget_ed3_data, column);
+}
+
+void MainWindow::onWarehouseTableHeaderClicked(int column)
+{
+    showFilterMenu(ui->tableWidget_warehouse, column);
+}
+
+void MainWindow::onModelsTableHeaderClicked(int column)
+{
+    showFilterMenu(ui->tableWidget_models, column);
+}
+
+void MainWindow::onAgtSlotTableHeaderClicked(int column)
+{
+    showFilterMenu(ui->tableWidget_agt_slot, column);
+}
+
+void MainWindow::onAssemblyTableHeaderClicked(int column)
+{
+    showFilterMenu(ui->tableWidget_assembly, column);
 }
 
 void MainWindow::showFilterMenu(QTableWidget *table, int column)
@@ -300,8 +358,8 @@ void MainWindow::showFilterMenu(QTableWidget *table, int column)
             action->setData(QVariant(value));
             
             // 如果该列已经有筛选条件，标记当前选中的值
-            QMap<int, QString> *filters = (table == ui->tableWidget_data) ? &m_ed2Filters : &m_ed3Filters;
-            if (filters->contains(column) && filters->value(column) == value) {
+            QMap<int, QString> *filters = getFiltersForTable(table);
+            if (filters && filters->contains(column) && filters->value(column) == value) {
                 action->setCheckable(true);
                 action->setChecked(true);
             }
@@ -314,7 +372,7 @@ void MainWindow::showFilterMenu(QTableWidget *table, int column)
     
     if (selectedAction) {
         QString filterValue = selectedAction->data().toString();
-        QMap<int, QString> *filters = (table == ui->tableWidget_data) ? &m_ed2Filters : &m_ed3Filters;
+        QMap<int, QString> *filters = getFiltersForTable(table);
         
         if (filterValue.isEmpty()) {
             // 清除该列的筛选
@@ -335,6 +393,11 @@ void MainWindow::showFilterMenu(QTableWidget *table, int column)
         
         // 更新表头显示（可选：在表头显示筛选图标或标记）
         updateTableHeaderStyle(table);
+        
+        // 如果是总装记录表格，且已执行搜索，更新汇总统计
+        if (table == ui->tableWidget_assembly && m_summarySearchPerformed) {
+            updateAssemblySummary();
+        }
     }
     
     delete filterMenu;
@@ -348,11 +411,18 @@ void MainWindow::applyFilter(QTableWidget *table, int column, const QString &fil
     }
     
     // 获取所有筛选条件
-    QMap<int, QString> *filters = (table == ui->tableWidget_data) ? &m_ed2Filters : &m_ed3Filters;
+    QMap<int, QString> *filters = getFiltersForTable(table);
+    if (!filters) {
+        return;
+    }
     
     // 如果没有筛选条件，显示所有行
     if (filters->isEmpty()) {
         qCInfo(logData) << "已清除所有筛选";
+        // 如果是总装记录表格，且已执行搜索，更新汇总统计
+        if (table == ui->tableWidget_assembly && m_summarySearchPerformed) {
+            updateAssemblySummary();
+        }
         return;
     }
     
@@ -368,6 +438,10 @@ void MainWindow::applyFilter(QTableWidget *table, int column, const QString &fil
             QTableWidgetItem *item = table->item(row, filterColumn);
             if (item) {
                 QString cellValue = item->text();
+                // 如果是日期时间列，提取日期部分进行比较
+                if (isDateTimeColumn(table, filterColumn)) {
+                    cellValue = extractDateFromDateTime(cellValue);
+                }
                 // 如果单元格值不匹配筛选条件，该行不应该显示
                 if (cellValue != filterVal) {
                     shouldShow = false;
@@ -387,6 +461,11 @@ void MainWindow::applyFilter(QTableWidget *table, int column, const QString &fil
     }
     
     qCInfo(logData) << QString("已应用筛选 - 列%1: %2，共%3个筛选条件").arg(column).arg(filterValue).arg(filters->size());
+    
+    // 如果是总装记录表格，更新汇总统计
+    if (table == ui->tableWidget_assembly) {
+        updateAssemblySummary();
+    }
 }
 
 void MainWindow::clearFilter(QTableWidget *table)
@@ -397,16 +476,50 @@ void MainWindow::clearFilter(QTableWidget *table)
     }
     
     qCInfo(logData) << "已清除所有筛选";
+    
+    // 如果是总装记录表格，更新汇总统计
+    if (table == ui->tableWidget_assembly) {
+        updateAssemblySummary();
+    }
+}
+
+bool MainWindow::isDateTimeColumn(QTableWidget *table, int column)
+{
+    // 获取表头文本
+    QTableWidgetItem *headerItem = table->horizontalHeaderItem(column);
+    if (!headerItem) {
+        return false;
+    }
+    
+    QString headerText = headerItem->text();
+    // 检查是否是日期时间相关的列
+    return headerText.contains("时间") || headerText.contains("日期");
+}
+
+QString MainWindow::extractDateFromDateTime(const QString &dateTimeStr)
+{
+    // 日期时间格式通常是 "yyyy-MM-dd hh:mm:ss"
+    // 提取日期部分（前10个字符）
+    if (dateTimeStr.length() >= 10) {
+        return dateTimeStr.left(10);  // "yyyy-MM-dd"
+    }
+    return dateTimeStr;
 }
 
 QStringList MainWindow::getUniqueColumnValues(QTableWidget *table, int column)
 {
     QSet<QString> uniqueSet;
+    bool isDateTime = isDateTimeColumn(table, column);
     
     for (int row = 0; row < table->rowCount(); ++row) {
         QTableWidgetItem *item = table->item(row, column);
         if (item && !item->text().isEmpty()) {
-            uniqueSet.insert(item->text());
+            QString value = item->text();
+            // 如果是日期时间列，提取日期部分
+            if (isDateTime) {
+                value = extractDateFromDateTime(value);
+            }
+            uniqueSet.insert(value);
         }
     }
     
@@ -415,9 +528,30 @@ QStringList MainWindow::getUniqueColumnValues(QTableWidget *table, int column)
     return uniqueList;
 }
 
+QMap<int, QString>* MainWindow::getFiltersForTable(QTableWidget *table)
+{
+    if (table == ui->tableWidget_data) {
+        return &m_ed2Filters;
+    } else if (table == ui->tableWidget_ed3_data) {
+        return &m_ed3Filters;
+    } else if (table == ui->tableWidget_warehouse) {
+        return &m_warehouseFilters;
+    } else if (table == ui->tableWidget_models) {
+        return &m_modelsFilters;
+    } else if (table == ui->tableWidget_agt_slot) {
+        return &m_agtSlotFilters;
+    } else if (table == ui->tableWidget_assembly) {
+        return &m_assemblyFilters;
+    }
+    return nullptr;
+}
+
 void MainWindow::updateTableHeaderStyle(QTableWidget *table)
 {
-    QMap<int, QString> *filters = (table == ui->tableWidget_data) ? &m_ed2Filters : &m_ed3Filters;
+    QMap<int, QString> *filters = getFiltersForTable(table);
+    if (!filters) {
+        return;
+    }
     
     // 更新表头样式，显示哪些列有筛选
     for (int col = 0; col < table->columnCount(); ++col) {
@@ -840,10 +974,17 @@ void MainWindow::addTableRow(const DataModel::TrayRecord &record)
             int filterColumn = it.key();
             QString filterVal = it.value();
             QTableWidgetItem *item = ui->tableWidget_data->item(row, filterColumn);
-            if (item && item->text() != filterVal) {
-                shouldShow = false;
-                break;
-            } else if (!item && !filterVal.isEmpty()) {
+            if (item) {
+                QString cellValue = item->text();
+                // 如果是日期时间列，提取日期部分进行比较
+                if (isDateTimeColumn(ui->tableWidget_data, filterColumn)) {
+                    cellValue = extractDateFromDateTime(cellValue);
+                }
+                if (cellValue != filterVal) {
+                    shouldShow = false;
+                    break;
+                }
+            } else if (!filterVal.isEmpty()) {
                 shouldShow = false;
                 break;
             }
@@ -958,10 +1099,17 @@ void MainWindow::addED3TableRow(const DataModel::TrayRecord &record)
             int filterColumn = it.key();
             QString filterVal = it.value();
             QTableWidgetItem *item = ui->tableWidget_ed3_data->item(row, filterColumn);
-            if (item && item->text() != filterVal) {
-                shouldShow = false;
-                break;
-            } else if (!item && !filterVal.isEmpty()) {
+            if (item) {
+                QString cellValue = item->text();
+                // 如果是日期时间列，提取日期部分进行比较
+                if (isDateTimeColumn(ui->tableWidget_ed3_data, filterColumn)) {
+                    cellValue = extractDateFromDateTime(cellValue);
+                }
+                if (cellValue != filterVal) {
+                    shouldShow = false;
+                    break;
+                }
+            } else if (!filterVal.isEmpty()) {
                 shouldShow = false;
                 break;
             }
@@ -1205,6 +1353,34 @@ void MainWindow::addModelTableRow(const ModelManager::ModelInfo &model)
     colorItem->setBackground(QColor(model.color));
     colorItem->setTextAlignment(Qt::AlignCenter);  // 居中对齐
     ui->tableWidget_models->setItem(row, 3, colorItem);
+    
+    // 检查筛选条件，如果新行不符合筛选条件则隐藏
+    QMap<int, QString> *filters = getFiltersForTable(ui->tableWidget_models);
+    if (filters && !filters->isEmpty()) {
+        bool shouldShow = true;
+        for (auto it = filters->begin(); it != filters->end(); ++it) {
+            int filterColumn = it.key();
+            QString filterVal = it.value();
+            QTableWidgetItem *item = ui->tableWidget_models->item(row, filterColumn);
+            if (item) {
+                QString cellValue = item->text();
+                // 如果是日期时间列，提取日期部分进行比较
+                if (isDateTimeColumn(ui->tableWidget_models, filterColumn)) {
+                    cellValue = extractDateFromDateTime(cellValue);
+                }
+                if (cellValue != filterVal) {
+                    shouldShow = false;
+                    break;
+                }
+            } else {
+                if (!filterVal.isEmpty()) {
+                    shouldShow = false;
+                    break;
+                }
+            }
+        }
+        ui->tableWidget_models->setRowHidden(row, !shouldShow);
+    }
 }
 
 void MainWindow::removeModelTableRow(const QString &code)
@@ -2802,6 +2978,34 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
         emptyTrayItem->setFlags(emptyTrayItem->flags() & ~Qt::ItemIsEditable);
     }
     ui->tableWidget_warehouse->setItem(row, 4, emptyTrayItem);
+    
+    // 检查筛选条件，如果新行不符合筛选条件则隐藏
+    QMap<int, QString> *filters = getFiltersForTable(ui->tableWidget_warehouse);
+    if (filters && !filters->isEmpty()) {
+        bool shouldShow = true;
+        for (auto it = filters->begin(); it != filters->end(); ++it) {
+            int filterColumn = it.key();
+            QString filterVal = it.value();
+            QTableWidgetItem *item = ui->tableWidget_warehouse->item(row, filterColumn);
+            if (item) {
+                QString cellValue = item->text();
+                // 如果是日期时间列，提取日期部分进行比较
+                if (isDateTimeColumn(ui->tableWidget_warehouse, filterColumn)) {
+                    cellValue = extractDateFromDateTime(cellValue);
+                }
+                if (cellValue != filterVal) {
+                    shouldShow = false;
+                    break;
+                }
+            } else {
+                if (!filterVal.isEmpty()) {
+                    shouldShow = false;
+                    break;
+                }
+            }
+        }
+        ui->tableWidget_warehouse->setRowHidden(row, !shouldShow);
+    }
 }
 
 void MainWindow::updateWarehouseTableRow(const WarehouseArea &warehouse)
@@ -3252,7 +3456,7 @@ void MainWindow::setupAgtSlotTable()
     // 设置AGT滑槽记录表格属性
     ui->tableWidget_agt_slot->setAlternatingRowColors(true);
     ui->tableWidget_agt_slot->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tableWidget_agt_slot->setSortingEnabled(true);
+    ui->tableWidget_agt_slot->setSortingEnabled(false);  // 禁用排序，使用筛选功能
     
     // 设置AGT滑槽记录表头
     QStringList agtSlotHeaders;
@@ -3297,6 +3501,34 @@ void MainWindow::addAgtSlotRecordToTable(const AgtSlotRecord &record)
     // 日期时间
     QString timeStr = record.recordTime.toString("yyyy-MM-dd hh:mm:ss");
     ui->tableWidget_agt_slot->setItem(row, 3, new QTableWidgetItem(timeStr));
+    
+    // 检查筛选条件，如果新行不符合筛选条件则隐藏
+    QMap<int, QString> *filters = getFiltersForTable(ui->tableWidget_agt_slot);
+    if (filters && !filters->isEmpty()) {
+        bool shouldShow = true;
+        for (auto it = filters->begin(); it != filters->end(); ++it) {
+            int filterColumn = it.key();
+            QString filterVal = it.value();
+            QTableWidgetItem *item = ui->tableWidget_agt_slot->item(row, filterColumn);
+            if (item) {
+                QString cellValue = item->text();
+                // 如果是日期时间列，提取日期部分进行比较
+                if (isDateTimeColumn(ui->tableWidget_agt_slot, filterColumn)) {
+                    cellValue = extractDateFromDateTime(cellValue);
+                }
+                if (cellValue != filterVal) {
+                    shouldShow = false;
+                    break;
+                }
+            } else {
+                if (!filterVal.isEmpty()) {
+                    shouldShow = false;
+                    break;
+                }
+            }
+        }
+        ui->tableWidget_agt_slot->setRowHidden(row, !shouldShow);
+    }
 }
 
 void MainWindow::saveAgtSlotRecordToDatabase(const AgtSlotRecord &record)
@@ -3316,7 +3548,7 @@ void MainWindow::setupAssemblyTable()
     // 设置总装记录表格属性
     ui->tableWidget_assembly->setAlternatingRowColors(true);
     ui->tableWidget_assembly->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tableWidget_assembly->setSortingEnabled(true);
+    ui->tableWidget_assembly->setSortingEnabled(false);  // 禁用排序，使用筛选功能
     
     // 设置总装记录表头
     QStringList assemblyHeaders;
@@ -3340,6 +3572,12 @@ void MainWindow::loadAssemblyRecordsFromDatabase()
     }
     
     qCInfo(logData) << QString("加载了%1条总装记录").arg(records.size());
+    
+    // 更新汇总统计车型下拉框
+    updateSummaryModelComboBox();
+    
+    // 更新汇总统计
+    updateAssemblySummary();
 }
 
 void MainWindow::addAssemblyRecordToTable(const AssemblyRecord &record)
@@ -3356,6 +3594,179 @@ void MainWindow::addAssemblyRecordToTable(const AssemblyRecord &record)
     // 日期时间（格式化为 yyyy-MM-dd hh:mm:ss）
     QString dateTimeStr = record.recordDateTime.toString("yyyy-MM-dd hh:mm:ss");
     ui->tableWidget_assembly->setItem(row, 2, new QTableWidgetItem(dateTimeStr));
+    
+    // 检查筛选条件，如果新行不符合筛选条件则隐藏
+    QMap<int, QString> *filters = getFiltersForTable(ui->tableWidget_assembly);
+    if (filters && !filters->isEmpty()) {
+        bool shouldShow = true;
+        for (auto it = filters->begin(); it != filters->end(); ++it) {
+            int filterColumn = it.key();
+            QString filterVal = it.value();
+            QTableWidgetItem *item = ui->tableWidget_assembly->item(row, filterColumn);
+            if (item) {
+                QString cellValue = item->text();
+                // 如果是日期时间列，提取日期部分进行比较
+                if (isDateTimeColumn(ui->tableWidget_assembly, filterColumn)) {
+                    cellValue = extractDateFromDateTime(cellValue);
+                }
+                if (cellValue != filterVal) {
+                    shouldShow = false;
+                    break;
+                }
+            } else {
+                if (!filterVal.isEmpty()) {
+                    shouldShow = false;
+                    break;
+                }
+            }
+        }
+        ui->tableWidget_assembly->setRowHidden(row, !shouldShow);
+    }
+    
+    // 更新汇总统计车型下拉框（如果有新车型）
+    updateSummaryModelComboBox();
+    
+    // 如果已执行搜索，更新汇总统计
+    if (m_summarySearchPerformed) {
+        updateAssemblySummary();
+    }
+}
+
+void MainWindow::updateAssemblySummary()
+{
+    QTableWidget *table = ui->tableWidget_assembly;
+    int dateColumn = 2;  // 日期列索引
+    int modelColumn = 1;  // 车型名称列索引
+    
+    int resultCount = 0;
+    
+    // 如果已执行搜索，根据筛选条件计算数量
+    if (m_summarySearchPerformed) {
+        for (int row = 0; row < table->rowCount(); ++row) {
+            QTableWidgetItem *dateItem = table->item(row, dateColumn);
+            QTableWidgetItem *modelItem = table->item(row, modelColumn);
+            
+            if (!dateItem) continue;
+            
+            // 解析日期时间字符串
+            QString dateTimeStr = dateItem->text();
+            QDateTime recordDateTime = QDateTime::fromString(dateTimeStr, "yyyy-MM-dd hh:mm:ss");
+            if (!recordDateTime.isValid()) {
+                // 尝试24小时制格式
+                recordDateTime = QDateTime::fromString(dateTimeStr, "yyyy-MM-dd HH:mm:ss");
+            }
+            if (!recordDateTime.isValid()) {
+                // 尝试只包含日期的格式
+                recordDateTime = QDateTime::fromString(dateTimeStr, "yyyy-MM-dd");
+            }
+            
+            bool matches = true;
+            
+            // 检查日期时间范围
+            if (m_summaryStartTime.isValid() && m_summaryEndTime.isValid()) {
+                if (!recordDateTime.isValid() || 
+                    recordDateTime < m_summaryStartTime || 
+                    recordDateTime > m_summaryEndTime) {
+                    matches = false;
+                }
+            } else if (m_summaryStartTime.isValid()) {
+                if (!recordDateTime.isValid() || recordDateTime < m_summaryStartTime) {
+                    matches = false;
+                }
+            } else if (m_summaryEndTime.isValid()) {
+                if (!recordDateTime.isValid() || recordDateTime > m_summaryEndTime) {
+                    matches = false;
+                }
+            }
+            
+            // 检查车型筛选
+            if (matches && !m_summaryModelFilter.isEmpty()) {
+                if (!modelItem || modelItem->text() != m_summaryModelFilter) {
+                    matches = false;
+                }
+            }
+            
+            if (matches) {
+                resultCount++;
+            }
+        }
+    }
+    
+    // 更新汇总标签（只显示搜索结果数量）
+    ui->label_summary_result->setText(QString("搜索结果: %1").arg(resultCount));
+}
+
+void MainWindow::updateSummaryModelComboBox()
+{
+    // 从总装记录表格中获取所有唯一的车型名称
+    QTableWidget *table = ui->tableWidget_assembly;
+    QSet<QString> uniqueModels;
+    
+    for (int row = 0; row < table->rowCount(); ++row) {
+        QTableWidgetItem *item = table->item(row, 1);  // 车型名称列
+        if (item && !item->text().isEmpty()) {
+            uniqueModels.insert(item->text());
+        }
+    }
+    
+    // 更新下拉框
+    ui->comboBox_summary_filter_model->clear();
+    ui->comboBox_summary_filter_model->addItem("全部", "");  // 添加"全部"选项，值为空字符串
+    
+    QStringList sortedModels = uniqueModels.values();
+    sortedModels.sort();
+    for (const QString &model : sortedModels) {
+        ui->comboBox_summary_filter_model->addItem(model, model);
+    }
+}
+
+void MainWindow::onSummarySearchClicked()
+{
+    // 获取开始时间和结束时间
+    m_summaryStartTime = ui->dateTimeEdit_summary_start->dateTime();
+    m_summaryEndTime = ui->dateTimeEdit_summary_end->dateTime();
+    
+    // 验证时间范围
+    if (m_summaryStartTime.isValid() && m_summaryEndTime.isValid()) {
+        if (m_summaryStartTime > m_summaryEndTime) {
+            QMessageBox::warning(this, "提示", "开始时间不能晚于结束时间！");
+            return;
+        }
+    }
+    
+    // 获取车型筛选
+    int index = ui->comboBox_summary_filter_model->currentIndex();
+    if (index >= 0) {
+        m_summaryModelFilter = ui->comboBox_summary_filter_model->currentData().toString();
+    } else {
+        m_summaryModelFilter = "";
+    }
+    
+    // 标记已执行搜索
+    m_summarySearchPerformed = true;
+    
+    // 更新汇总统计
+    updateAssemblySummary();
+}
+
+void MainWindow::onSummaryFilterCleared()
+{
+    // 清除时间筛选
+    QDateTime now = QDateTime::currentDateTime();
+    ui->dateTimeEdit_summary_start->setDateTime(now);
+    ui->dateTimeEdit_summary_end->setDateTime(now);
+    m_summaryStartTime = QDateTime();
+    m_summaryEndTime = QDateTime();
+    
+    // 清除车型筛选
+    ui->comboBox_summary_filter_model->setCurrentIndex(0);  // 设置为"全部"
+    m_summaryModelFilter = "";
+    
+    // 清除搜索标记
+    m_summarySearchPerformed = false;
+    
+    // 更新汇总统计
+    updateAssemblySummary();
 }
 
 void MainWindow::saveAssemblyRecordToDatabase(const AssemblyRecord &record)

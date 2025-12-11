@@ -103,7 +103,15 @@ private slots:
     
     // 表格筛选相关槽函数
     void onTableHeaderClicked(int column);
+    void onWarehouseTableHeaderClicked(int column);
+    void onModelsTableHeaderClicked(int column);
+    void onAgtSlotTableHeaderClicked(int column);
+    void onAssemblyTableHeaderClicked(int column);
     void onED3TableHeaderClicked(int column);
+    
+    // 汇总统计筛选相关槽函数
+    void onSummarySearchClicked();  // 搜索按钮点击
+    void onSummaryFilterCleared();  // 清除筛选
 
 private:
     void setupUI();
@@ -152,6 +160,8 @@ private:
     void loadAssemblyRecordsFromDatabase();  // 从数据库加载总装记录
     void addAssemblyRecordToTable(const AssemblyRecord &record);  // 添加总装记录到表格
     void saveAssemblyRecordToDatabase(const AssemblyRecord &record);  // 保存总装记录到数据库
+    void updateAssemblySummary();  // 更新总装记录汇总统计
+    void updateSummaryModelComboBox();  // 更新汇总统计车型下拉框
     void updateTableRecordForPosition(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
     void updateTableRecordStatus(const QString &lineName, const QString &modelName, const QString &status);
     void updateTrayRecordInDatabase(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
@@ -167,6 +177,9 @@ private:
     void clearFilter(QTableWidget *table);  // 清除所有筛选
     QStringList getUniqueColumnValues(QTableWidget *table, int column);  // 获取列的唯一值列表
     void updateTableHeaderStyle(QTableWidget *table);  // 更新表头样式，显示筛选状态
+    QMap<int, QString>* getFiltersForTable(QTableWidget *table);  // 获取表格对应的筛选映射
+    bool isDateTimeColumn(QTableWidget *table, int column);  // 判断列是否是日期时间列
+    QString extractDateFromDateTime(const QString &dateTimeStr);  // 从日期时间字符串中提取日期部分
 
     // UI组件
     Ui::MainWindow *ui;
@@ -203,6 +216,16 @@ private:
     // 表格筛选相关
     QMap<int, QString> m_ed2Filters;  // ED2表格的筛选条件（列索引 -> 筛选值）
     QMap<int, QString> m_ed3Filters;  // ED3表格的筛选条件（列索引 -> 筛选值）
+    QMap<int, QString> m_warehouseFilters;  // 库区管理表格的筛选条件（列索引 -> 筛选值）
+    QMap<int, QString> m_modelsFilters;  // 车型管理表格的筛选条件（列索引 -> 筛选值）
+    QMap<int, QString> m_agtSlotFilters;  // AGT滑槽记录表格的筛选条件（列索引 -> 筛选值）
+    QMap<int, QString> m_assemblyFilters;  // 总装记录表格的筛选条件（列索引 -> 筛选值）
+    
+    // 汇总统计独立筛选条件（与表格筛选分离）
+    QDateTime m_summaryStartTime;  // 汇总统计的开始时间筛选条件
+    QDateTime m_summaryEndTime;  // 汇总统计的结束时间筛选条件
+    QString m_summaryModelFilter;  // 汇总统计的车型筛选条件
+    bool m_summarySearchPerformed;  // 是否已执行搜索
     
     // 库区管理编辑权限
     bool m_warehouseEditEnabled;  // 库区表格是否可编辑
