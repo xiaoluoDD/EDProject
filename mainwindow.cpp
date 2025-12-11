@@ -2933,6 +2933,149 @@ void MainWindow::updateWarehouseOnExit(const QString &modelName, int trayCount)
     }
 }
 
+void MainWindow::updateWarehouseOnAgtEmptyTrayIn(const QString &modelName)
+{
+    qCInfo(logData) << QString("AGT空托盘搬入 - 更新库区数据 - 车型:%1").arg(modelName);
+    
+    // 从车型管理获取车型代码
+    QString modelCode = "";
+    
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    for (const auto &model : models) {
+        if (model.name == modelName) {
+            modelCode = model.code;
+            break;
+        }
+    }
+    
+    if (modelCode.isEmpty()) {
+        qCWarning(logData) << QString("未找到车型:%1的代码，无法更新库区数据").arg(modelName);
+        return;
+    }
+    
+    // 从数据库加载库区数据
+    QList<WarehouseArea> warehouses = m_database->loadWarehouseAreas();
+    WarehouseArea warehouse;
+    bool found = false;
+    
+    for (const WarehouseArea &wh : warehouses) {
+        if (wh.modelCode == modelCode) {
+            warehouse = wh;
+            found = true;
+            break;
+        }
+    }
+    
+    if (!found) {
+        // 如果库区中没有该车型，创建一个新的记录
+        warehouse.modelCode = modelCode;
+        warehouse.modelName = modelName;
+        warehouse.quantity = 0;
+        warehouse.fullTrayCount = 0;
+        warehouse.emptyTrayCount = 0;
+    }
+    
+    // 更新库区数据：
+    // 1. 数量不变
+    // 2. 实托盘数量不变
+    // 3. 空托盘数量 -1（空托盘搬入，从库区取出）
+    if (warehouse.emptyTrayCount > 0) {
+        warehouse.emptyTrayCount -= 1;
+    } else {
+        qCWarning(logData) << QString("车型:%1的空托盘数量为0，无法减少").arg(modelName);
+        return;
+    }
+    
+    // 保存到数据库
+    if (m_database->saveWarehouseArea(warehouse)) {
+        qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 车型名称:%2, 空托盘:%3(-1)")
+                        .arg(warehouse.modelCode).arg(warehouse.modelName)
+                        .arg(warehouse.emptyTrayCount);
+        
+        // 更新表格显示
+        updateWarehouseTableRow(warehouse);
+    } else {
+        qCWarning(logData) << "库区数据更新失败";
+    }
+}
+
+void MainWindow::updateWarehouseOnAssembly(const QString &modelName)
+{
+    qCInfo(logData) << QString("总装 - 更新库区数据 - 车型:%1").arg(modelName);
+    
+    // 从车型管理获取车型代码和每个托盘的数量
+    QString modelCode = "";
+    int quantityPerTray = 0;
+    
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    for (const auto &model : models) {
+        if (model.name == modelName) {
+            modelCode = model.code;
+            quantityPerTray = model.quantity;
+            break;
+        }
+    }
+    
+    if (modelCode.isEmpty()) {
+        qCWarning(logData) << QString("未找到车型:%1的代码，无法更新库区数据").arg(modelName);
+        return;
+    }
+    
+    // 从数据库加载库区数据
+    QList<WarehouseArea> warehouses = m_database->loadWarehouseAreas();
+    WarehouseArea warehouse;
+    bool found = false;
+    
+    for (const WarehouseArea &wh : warehouses) {
+        if (wh.modelCode == modelCode) {
+            warehouse = wh;
+            found = true;
+            break;
+        }
+    }
+    
+    if (!found) {
+        // 如果库区中没有该车型，创建一个新的记录
+        warehouse.modelCode = modelCode;
+        warehouse.modelName = modelName;
+        warehouse.quantity = 0;
+        warehouse.fullTrayCount = 0;
+        warehouse.emptyTrayCount = 0;
+    }
+    
+    // 更新库区数据：
+    // 1. 数量减少 = 车型管理绑定的数量（总装消耗了数量）
+    if (warehouse.quantity >= quantityPerTray) {
+        warehouse.quantity -= quantityPerTray;
+    } else {
+        qCWarning(logData) << QString("车型:%1的数量不足，当前:%2, 需要减少:%3").arg(modelName).arg(warehouse.quantity).arg(quantityPerTray);
+        warehouse.quantity = 0;  // 设置为0，避免负数
+    }
+    
+    // 2. 实托盘 -1（总装消耗了一个实托盘）
+    if (warehouse.fullTrayCount > 0) {
+        warehouse.fullTrayCount -= 1;
+    } else {
+        qCWarning(logData) << QString("车型:%1的实托盘数量为0，无法减少").arg(modelName);
+    }
+    
+    // 3. 空托盘 +1（总装后产生一个空托盘）
+    warehouse.emptyTrayCount += 1;
+    
+    // 保存到数据库
+    if (m_database->saveWarehouseArea(warehouse)) {
+        qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 车型名称:%2, 数量:%3(-%4), 实托盘:%5(-1), 空托盘:%6(+1)")
+                        .arg(warehouse.modelCode).arg(warehouse.modelName)
+                        .arg(warehouse.quantity).arg(quantityPerTray)
+                        .arg(warehouse.fullTrayCount).arg(warehouse.emptyTrayCount);
+        
+        // 更新表格显示
+        updateWarehouseTableRow(warehouse);
+    } else {
+        qCWarning(logData) << "库区数据更新失败";
+    }
+}
+
 void MainWindow::onEditWarehouseClicked()
 {
     qCInfo(logData) << "用户点击修改数量按钮";
@@ -3262,14 +3405,16 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
             continue;
         }
         
-        // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
-        QString modelCodeStr = QString::number(modelCode, 16).toUpper();
+        // 将车型代码转换为十进制字符串（例如：0x1234 -> "4660"）
+        // 注意：车型管理界面保存的车型代码为10进制，所以需要转换为10进制去匹配
+        QString modelCodeStr = QString::number(modelCode, 10);
+        QString modelCodeHexStr = QString::number(modelCode, 16).toUpper();  // 用于日志显示
         
-        // 对比是否是车型管理保存的车型代码（使用十六进制格式匹配）
+        // 对比是否是车型管理保存的车型代码（使用十进制格式匹配）
         if (!m_modelManager->hasModel(modelCodeStr)) {
             // 如果不存在，就跳过
-            qCWarning(logData) << QString("AGT滑槽%1 - 车型代码0x%2不在车型管理中，跳过")
-                              .arg(i + 1).arg(modelCodeStr);
+            qCWarning(logData) << QString("AGT滑槽%1 - 车型代码0x%2(%3)不在车型管理中，跳过")
+                              .arg(i + 1).arg(modelCodeHexStr).arg(modelCodeStr);
             continue;
         }
         
@@ -3277,8 +3422,8 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
         ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
         QString modelName = modelInfo.name;
         
-        qCInfo(logData) << QString("AGT滑槽%1 - 车型代码:0x%2, 车型名称:%3, 状态字节:0x%4")
-                       .arg(i + 1).arg(modelCodeStr).arg(modelName)
+        qCInfo(logData) << QString("AGT滑槽%1 - 车型代码:0x%2(%3), 车型名称:%4, 状态字节:0x%5")
+                       .arg(i + 1).arg(modelCodeHexStr).arg(modelCodeStr).arg(modelName)
                        .arg(slotStatus, 2, 16, QChar('0')).toUpper();
         
         // 解析状态位（可能同时有多个状态）
@@ -3300,9 +3445,14 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
             saveAgtSlotRecordToDatabase(agtRecord);
             addAgtSlotRecordToTable(agtRecord);
             
-            qCInfo(logData) << QString("AGT滑槽记录已创建 - 滑槽:%1, 车型代码:0x%2, 车型名称:%3, 状态:%4, 时间:%5")
-                           .arg(i + 1).arg(modelCodeStr).arg(modelName).arg(status)
+            qCInfo(logData) << QString("AGT滑槽记录已创建 - 滑槽:%1, 车型代码:0x%2(%3), 车型名称:%4, 状态:%5, 时间:%6")
+                           .arg(i + 1).arg(modelCodeHexStr).arg(modelCodeStr).arg(modelName).arg(status)
                            .arg(recordTime.toString("yyyy-MM-dd hh:mm:ss"));
+            
+            // 更新库区数据：当状态为"空托盘搬入"时，空托盘数量-1
+            if (status == "空托盘搬入") {
+                updateWarehouseOnAgtEmptyTrayIn(modelName);
+            }
         }
     }
     
@@ -3315,8 +3465,10 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
         if (ed2Status == 0x03) {
             // 先处理出口（取出）
             if (ed2ExitModelCode > 0) {
-                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
-                QString modelCodeStr = QString::number(ed2ExitModelCode, 16).toUpper();
+                // 将车型代码转换为十进制字符串（例如：0x1234 -> "4660"）
+                // 注意：车型管理界面保存的车型代码为10进制，所以需要转换为10进制去匹配
+                QString modelCodeStr = QString::number(ed2ExitModelCode, 10);
+                QString modelCodeHexStr = QString::number(ed2ExitModelCode, 16).toUpper();  // 用于日志显示
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     
@@ -3327,21 +3479,23 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                         // removeDataAtExitWithModelMatch会自动发出dataExitedWithStatus信号
                         // 该信号会触发onED2DataExitedWithStatus槽函数，自动创建记录和更新库区
                         // 所以这里不需要再手动创建记录和更新库区
-                        qCInfo(logData) << QString("ED2出口（取出）已处理 - 车型代码:0x%1, 车型名称:%2（由信号自动创建记录）")
-                                       .arg(modelCodeStr).arg(modelInfo.name);
+                        qCInfo(logData) << QString("ED2出口（取出）已处理 - 车型代码:0x%1(%2), 车型名称:%3（由信号自动创建记录）")
+                                       .arg(modelCodeHexStr).arg(modelCodeStr).arg(modelInfo.name);
                     } else {
                         qCWarning(logData) << QString("ED2出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
                     }
                 } else {
-                    qCWarning(logData) << QString("ED2出口 - 车型代码0x%1不在车型管理中，跳过")
-                                      .arg(QString::number(ed2ExitModelCode, 16).toUpper());
+                    qCWarning(logData) << QString("ED2出口 - 车型代码0x%1(%2)不在车型管理中，跳过")
+                                      .arg(modelCodeHexStr).arg(modelCodeStr);
                 }
             }
             
             // 再处理入口（进入）
             if (ed2EntryModelCode > 0) {
-                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
-                QString modelCodeStr = QString::number(ed2EntryModelCode, 16).toUpper();
+                // 将车型代码转换为十进制字符串（例如：0x1234 -> "4660"）
+                // 注意：车型管理界面保存的车型代码为10进制，所以需要转换为10进制去匹配
+                QString modelCodeStr = QString::number(ed2EntryModelCode, 10);
+                QString modelCodeHexStr = QString::number(ed2EntryModelCode, 16).toUpper();  // 用于日志显示
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     
@@ -3361,18 +3515,21 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                     savePositionDataToDatabase();
                     checkAndRemoveAbnormalExit("ED2");
                     
-                    qCInfo(logData) << QString("ED2入口（进入）已处理 - 车型代码:0x%1, 车型名称:%2")
-                                   .arg(modelCodeStr).arg(modelInfo.name);
+                    qCInfo(logData) << QString("ED2入口（进入）已处理 - 车型代码:0x%1(%2), 车型名称:%3")
+                                   .arg(modelCodeHexStr).arg(modelCodeStr).arg(modelInfo.name);
                 } else {
-                    qCWarning(logData) << QString("ED2入口 - 车型代码0x%1不在车型管理中，跳过")
-                                      .arg(QString::number(ed2EntryModelCode, 16).toUpper());
+                    qCWarning(logData) << QString("ED2入口 - 车型代码0x%1(%2)不在车型管理中，跳过")
+                                      .arg(QString::number(ed2EntryModelCode, 16).toUpper())
+                                      .arg(QString::number(ed2EntryModelCode, 10));
                 }
             }
         } else if (ed2Status == 0x01) {
             // 状态1：处理进入
             if (ed2EntryModelCode > 0) {
-                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
-                QString modelCodeStr = QString::number(ed2EntryModelCode, 16).toUpper();
+                // 将车型代码转换为十进制字符串（例如：0x1234 -> "4660"）
+                // 注意：车型管理界面保存的车型代码为10进制，所以需要转换为10进制去匹配
+                QString modelCodeStr = QString::number(ed2EntryModelCode, 10);
+                QString modelCodeHexStr = QString::number(ed2EntryModelCode, 16).toUpper();  // 用于日志显示
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     
@@ -3392,18 +3549,21 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                     savePositionDataToDatabase();
                     checkAndRemoveAbnormalExit("ED2");
                     
-                    qCInfo(logData) << QString("ED2入口（进入）已处理 - 车型代码:0x%1, 车型名称:%2")
-                                   .arg(modelCodeStr).arg(modelInfo.name);
+                    qCInfo(logData) << QString("ED2入口（进入）已处理 - 车型代码:0x%1(%2), 车型名称:%3")
+                                   .arg(modelCodeHexStr).arg(modelCodeStr).arg(modelInfo.name);
                 } else {
-                    qCWarning(logData) << QString("ED2入口 - 车型代码0x%1不在车型管理中，跳过")
-                                      .arg(QString::number(ed2EntryModelCode, 16).toUpper());
+                    qCWarning(logData) << QString("ED2入口 - 车型代码0x%1(%2)不在车型管理中，跳过")
+                                      .arg(QString::number(ed2EntryModelCode, 16).toUpper())
+                                      .arg(QString::number(ed2EntryModelCode, 10));
                 }
             }
         } else if (ed2Status == 0x02) {
             // 状态2：处理取出
             if (ed2ExitModelCode > 0) {
-                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
-                QString modelCodeStr = QString::number(ed2ExitModelCode, 16).toUpper();
+                // 将车型代码转换为十进制字符串（例如：0x1234 -> "4660"）
+                // 注意：车型管理界面保存的车型代码为10进制，所以需要转换为10进制去匹配
+                QString modelCodeStr = QString::number(ed2ExitModelCode, 10);
+                QString modelCodeHexStr = QString::number(ed2ExitModelCode, 16).toUpper();  // 用于日志显示
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     
@@ -3414,14 +3574,14 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                         // removeDataAtExitWithModelMatch会自动发出dataExitedWithStatus信号
                         // 该信号会触发onED2DataExitedWithStatus槽函数，自动创建记录和更新库区
                         // 所以这里不需要再手动创建记录和更新库区
-                        qCInfo(logData) << QString("ED2出口（取出）已处理 - 车型代码:0x%1, 车型名称:%2（由信号自动创建记录）")
-                                       .arg(modelCodeStr).arg(modelInfo.name);
+                        qCInfo(logData) << QString("ED2出口（取出）已处理 - 车型代码:0x%1(%2), 车型名称:%3（由信号自动创建记录）")
+                                       .arg(modelCodeHexStr).arg(modelCodeStr).arg(modelInfo.name);
                     } else {
                         qCWarning(logData) << QString("ED2出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
                     }
                 } else {
-                    qCWarning(logData) << QString("ED2出口 - 车型代码0x%1不在车型管理中，跳过")
-                                      .arg(QString::number(ed2ExitModelCode, 16).toUpper());
+                    qCWarning(logData) << QString("ED2出口 - 车型代码0x%1(%2)不在车型管理中，跳过")
+                                      .arg(modelCodeHexStr).arg(modelCodeStr);
                 }
             }
         }
@@ -3436,8 +3596,10 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
         if (ed3Status == 0x03) {
             // 先处理出口（取出）
             if (ed3ExitModelCode > 0) {
-                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
-                QString modelCodeStr = QString::number(ed3ExitModelCode, 16).toUpper();
+                // 将车型代码转换为十进制字符串（例如：0x1234 -> "4660"）
+                // 注意：车型管理界面保存的车型代码为10进制，所以需要转换为10进制去匹配
+                QString modelCodeStr = QString::number(ed3ExitModelCode, 10);
+                QString modelCodeHexStr = QString::number(ed3ExitModelCode, 16).toUpper();  // 用于日志显示
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     
@@ -3448,8 +3610,8 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                         // removeDataAtExitWithModelMatch会自动发出dataExitedWithStatus信号
                         // 该信号会触发onED3DataExitedWithStatus槽函数，自动创建记录和更新库区
                         // 所以这里不需要再手动创建记录和更新库区
-                        qCInfo(logData) << QString("ED3出口（取出）已处理 - 车型代码:0x%1, 车型名称:%2（由信号自动创建记录）")
-                                       .arg(modelCodeStr).arg(modelInfo.name);
+                        qCInfo(logData) << QString("ED3出口（取出）已处理 - 车型代码:0x%1(%2), 车型名称:%3（由信号自动创建记录）")
+                                       .arg(modelCodeHexStr).arg(modelCodeStr).arg(modelInfo.name);
                     } else {
                         qCWarning(logData) << QString("ED3出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
                     }
@@ -3461,8 +3623,10 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
             
             // 再处理入口（进入）
             if (ed3EntryModelCode > 0) {
-                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
-                QString modelCodeStr = QString::number(ed3EntryModelCode, 16).toUpper();
+                // 将车型代码转换为十进制字符串（例如：0x1234 -> "4660"）
+                // 注意：车型管理界面保存的车型代码为10进制，所以需要转换为10进制去匹配
+                QString modelCodeStr = QString::number(ed3EntryModelCode, 10);
+                QString modelCodeHexStr = QString::number(ed3EntryModelCode, 16).toUpper();  // 用于日志显示
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     
@@ -3482,18 +3646,21 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                     saveED3PositionDataToDatabase();
                     checkAndRemoveAbnormalExit("ED3");
                     
-                    qCInfo(logData) << QString("ED3入口（进入）已处理 - 车型代码:0x%1, 车型名称:%2")
-                                   .arg(modelCodeStr).arg(modelInfo.name);
+                    qCInfo(logData) << QString("ED3入口（进入）已处理 - 车型代码:0x%1(%2), 车型名称:%3")
+                                   .arg(modelCodeHexStr).arg(modelCodeStr).arg(modelInfo.name);
                 } else {
-                    qCWarning(logData) << QString("ED3入口 - 车型代码0x%1不在车型管理中，跳过")
-                                      .arg(QString::number(ed3EntryModelCode, 16).toUpper());
+                    qCWarning(logData) << QString("ED3入口 - 车型代码0x%1(%2)不在车型管理中，跳过")
+                                      .arg(QString::number(ed3EntryModelCode, 16).toUpper())
+                                      .arg(QString::number(ed3EntryModelCode, 10));
                 }
             }
         } else if (ed3Status == 0x01) {
             // 状态1：处理进入
             if (ed3EntryModelCode > 0) {
-                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
-                QString modelCodeStr = QString::number(ed3EntryModelCode, 16).toUpper();
+                // 将车型代码转换为十进制字符串（例如：0x1234 -> "4660"）
+                // 注意：车型管理界面保存的车型代码为10进制，所以需要转换为10进制去匹配
+                QString modelCodeStr = QString::number(ed3EntryModelCode, 10);
+                QString modelCodeHexStr = QString::number(ed3EntryModelCode, 16).toUpper();  // 用于日志显示
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     
@@ -3513,18 +3680,21 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                     saveED3PositionDataToDatabase();
                     checkAndRemoveAbnormalExit("ED3");
                     
-                    qCInfo(logData) << QString("ED3入口（进入）已处理 - 车型代码:0x%1, 车型名称:%2")
-                                   .arg(modelCodeStr).arg(modelInfo.name);
+                    qCInfo(logData) << QString("ED3入口（进入）已处理 - 车型代码:0x%1(%2), 车型名称:%3")
+                                   .arg(modelCodeHexStr).arg(modelCodeStr).arg(modelInfo.name);
                 } else {
-                    qCWarning(logData) << QString("ED3入口 - 车型代码0x%1不在车型管理中，跳过")
-                                      .arg(QString::number(ed3EntryModelCode, 16).toUpper());
+                    qCWarning(logData) << QString("ED3入口 - 车型代码0x%1(%2)不在车型管理中，跳过")
+                                      .arg(QString::number(ed3EntryModelCode, 16).toUpper())
+                                      .arg(QString::number(ed3EntryModelCode, 10));
                 }
             }
         } else if (ed3Status == 0x02) {
             // 状态2：处理取出
             if (ed3ExitModelCode > 0) {
-                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
-                QString modelCodeStr = QString::number(ed3ExitModelCode, 16).toUpper();
+                // 将车型代码转换为十进制字符串（例如：0x1234 -> "4660"）
+                // 注意：车型管理界面保存的车型代码为10进制，所以需要转换为10进制去匹配
+                QString modelCodeStr = QString::number(ed3ExitModelCode, 10);
+                QString modelCodeHexStr = QString::number(ed3ExitModelCode, 16).toUpper();  // 用于日志显示
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     
@@ -3535,8 +3705,8 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                         // removeDataAtExitWithModelMatch会自动发出dataExitedWithStatus信号
                         // 该信号会触发onED3DataExitedWithStatus槽函数，自动创建记录和更新库区
                         // 所以这里不需要再手动创建记录和更新库区
-                        qCInfo(logData) << QString("ED3出口（取出）已处理 - 车型代码:0x%1, 车型名称:%2（由信号自动创建记录）")
-                                       .arg(modelCodeStr).arg(modelInfo.name);
+                        qCInfo(logData) << QString("ED3出口（取出）已处理 - 车型代码:0x%1(%2), 车型名称:%3（由信号自动创建记录）")
+                                       .arg(modelCodeHexStr).arg(modelCodeStr).arg(modelInfo.name);
                     } else {
                         qCWarning(logData) << QString("ED3出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
                     }
@@ -3567,18 +3737,20 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
         // 处理总装1（只有状态位为1且车型代码大于0时才处理）
         if (assembly1) {
             if (assembly1ModelCode > 0) {
-                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
-                QString modelCodeStr = QString::number(assembly1ModelCode, 16).toUpper();
+                // 将车型代码转换为十进制字符串（例如：0x1234 -> "4660"）
+                // 注意：车型管理界面保存的车型代码为10进制，所以需要转换为10进制去匹配
+                QString modelCodeStr = QString::number(assembly1ModelCode, 10);
+                QString modelCodeHexStr = QString::number(assembly1ModelCode, 16).toUpper();  // 用于日志显示
                 QString modelName = "未知车型";
                 
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     modelName = modelInfo.name;
                 } else {
-                    modelName = QString("车型0x%1").arg(modelCodeStr);
+                    modelName = QString("车型0x%1").arg(modelCodeHexStr);
                 }
                 
-                qCInfo(logData) << QString("总装1触发 - 车型代码:0x%1, 车型名称:%2").arg(modelCodeStr).arg(modelName);
+                qCInfo(logData) << QString("总装1触发 - 车型代码:0x%1(%2), 车型名称:%3").arg(modelCodeHexStr).arg(modelCodeStr).arg(modelName);
                 
                 AssemblyRecord record;
                 record.modelCode = modelCodeStr;
@@ -3587,6 +3759,9 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 
                 saveAssemblyRecordToDatabase(record);
                 addAssemblyRecordToTable(record);
+                
+                // 更新库区数据：总装时，实托盘-1，空托盘+1，数量减去车型绑定的数量
+                updateWarehouseOnAssembly(modelName);
             } else {
                 qCWarning(logData) << "总装1状态位为1，但车型代码为0，跳过处理";
             }
@@ -3595,18 +3770,20 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
         // 处理总装2（只有状态位为1且车型代码大于0时才处理）
         if (assembly2) {
             if (assembly2ModelCode > 0) {
-                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
-                QString modelCodeStr = QString::number(assembly2ModelCode, 16).toUpper();
+                // 将车型代码转换为十进制字符串（例如：0x1234 -> "4660"）
+                // 注意：车型管理界面保存的车型代码为10进制，所以需要转换为10进制去匹配
+                QString modelCodeStr = QString::number(assembly2ModelCode, 10);
+                QString modelCodeHexStr = QString::number(assembly2ModelCode, 16).toUpper();  // 用于日志显示
                 QString modelName = "未知车型";
                 
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     modelName = modelInfo.name;
                 } else {
-                    modelName = QString("车型0x%1").arg(modelCodeStr);
+                    modelName = QString("车型0x%1").arg(modelCodeHexStr);
                 }
                 
-                qCInfo(logData) << QString("总装2触发 - 车型代码:0x%1, 车型名称:%2").arg(modelCodeStr).arg(modelName);
+                qCInfo(logData) << QString("总装2触发 - 车型代码:0x%1(%2), 车型名称:%3").arg(modelCodeHexStr).arg(modelCodeStr).arg(modelName);
                 
                 AssemblyRecord record;
                 record.modelCode = modelCodeStr;
@@ -3615,6 +3792,9 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 
                 saveAssemblyRecordToDatabase(record);
                 addAssemblyRecordToTable(record);
+                
+                // 更新库区数据：总装时，实托盘-1，空托盘+1，数量减去车型绑定的数量
+                updateWarehouseOnAssembly(modelName);
             } else {
                 qCWarning(logData) << "总装2状态位为1，但车型代码为0，跳过处理";
             }
@@ -3623,18 +3803,20 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
         // 处理总装3（只有状态位为1且车型代码大于0时才处理）
         if (assembly3) {
             if (assembly3ModelCode > 0) {
-                // 将车型代码转换为十六进制字符串（例如：0x1234 -> "1234"）
-                QString modelCodeStr = QString::number(assembly3ModelCode, 16).toUpper();
+                // 将车型代码转换为十进制字符串（例如：0x1234 -> "4660"）
+                // 注意：车型管理界面保存的车型代码为10进制，所以需要转换为10进制去匹配
+                QString modelCodeStr = QString::number(assembly3ModelCode, 10);
+                QString modelCodeHexStr = QString::number(assembly3ModelCode, 16).toUpper();  // 用于日志显示
                 QString modelName = "未知车型";
                 
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     modelName = modelInfo.name;
                 } else {
-                    modelName = QString("车型0x%1").arg(modelCodeStr);
+                    modelName = QString("车型0x%1").arg(modelCodeHexStr);
                 }
                 
-                qCInfo(logData) << QString("总装3触发 - 车型代码:0x%1, 车型名称:%2").arg(modelCodeStr).arg(modelName);
+                qCInfo(logData) << QString("总装3触发 - 车型代码:0x%1(%2), 车型名称:%3").arg(modelCodeHexStr).arg(modelCodeStr).arg(modelName);
                 
                 AssemblyRecord record;
                 record.modelCode = modelCodeStr;
@@ -3643,6 +3825,9 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 
                 saveAssemblyRecordToDatabase(record);
                 addAssemblyRecordToTable(record);
+                
+                // 更新库区数据：总装时，实托盘-1，空托盘+1，数量减去车型绑定的数量
+                updateWarehouseOnAssembly(modelName);
             } else {
                 qCWarning(logData) << "总装3状态位为1，但车型代码为0，跳过处理";
             }

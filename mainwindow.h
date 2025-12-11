@@ -140,6 +140,8 @@ private:
     void updateWarehouseTableRow(const WarehouseArea &warehouse);
     void removeWarehouseTableRow(const QString &modelCode);
     void updateWarehouseOnExit(const QString &modelName, int trayCount = 1);  // 取出时更新库区数据
+    void updateWarehouseOnAgtEmptyTrayIn(const QString &modelName);  // AGT空托盘搬入时更新库区数据
+    void updateWarehouseOnAssembly(const QString &modelName);  // 总装时更新库区数据
     void loadPasswordFromDatabase();  // 从数据库加载密码
     QString getWarehousePassword();  // 获取库区管理密码
     void setupAgtSlotTable();  // 设置AGT滑槽记录表格
