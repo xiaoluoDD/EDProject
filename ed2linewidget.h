@@ -17,7 +17,7 @@ public:
     explicit ED2LineWidget(QWidget *parent = nullptr);
     
     // 添加新数据到入口（最右边）
-    void addDataAtEntry(const QString &modelType, int quantity, const QString &color = "#4ECDC4");
+    void addDataAtEntry(const QString &modelType, int quantity, const QString &color = "#90EE90");
     
     // 移除出口数据（最左边）- 旧方法，保留兼容性
     bool removeDataAtExit();
@@ -59,12 +59,14 @@ private:
     void moveDataForward();  // U型布局的数据移动方法
     void updateLabelDisplay(QLabel *label, const QString &modelType, int quantity, const QString &color = "#4ECDC4", const QString &status = "正常");
     QString getDisplayText(const QString &modelType, int quantity, const QString &status = "正常") const;
+    QString formatModelType(const QString &modelType) const;  // 格式化车型名称：分离数字和中文
     
     // UI组件
     QHBoxLayout *m_mainLayout;
     QLabel *m_exitLabel;        // 出口标签
     QLabel *m_positionLabels[30]; // 30个位置标签
     QLabel *m_entryLabel;       // 入口标签
+    QLabel *m_directionLabel;   // 方向标签（最右侧，横跨两行）
     
     // 数据结构
     struct PositionData {

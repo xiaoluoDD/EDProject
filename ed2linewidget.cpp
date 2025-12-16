@@ -1,6 +1,7 @@
 #include "ed2linewidget.h"
 #include <QFont>
 #include <QPalette>
+#include <QPixmap>
 #include "logger.h"
 
 ED2LineWidget::ED2LineWidget(QWidget *parent)
@@ -16,10 +17,15 @@ void ED2LineWidget::setupUI()
     setFixedHeight(200);  // 保持高度以适应4宫格布局
     setStyleSheet("QWidget { background-color: #f0f0f0; border: 2px solid #333; border-radius: 5px; }");
     
-    // 创建主布局 - 使用垂直布局来容纳两行
-    QVBoxLayout *mainVerticalLayout = new QVBoxLayout(this);
-    mainVerticalLayout->setSpacing(5);
-    mainVerticalLayout->setContentsMargins(10, 10, 10, 10);
+    // 创建主布局 - 水平布局，左侧是两行布局，右侧是方向标签
+    QHBoxLayout *mainHorizontalLayout = new QHBoxLayout(this);
+    mainHorizontalLayout->setSpacing(5);
+    mainHorizontalLayout->setContentsMargins(10, 10, 10, 10);
+    
+    // 创建左侧的垂直布局来容纳两行
+    QVBoxLayout *leftVerticalLayout = new QVBoxLayout();
+    leftVerticalLayout->setSpacing(5);
+    leftVerticalLayout->setContentsMargins(0, 0, 0, 0);
     
     // 创建第一行布局（上排）
     QHBoxLayout *topRowLayout = new QHBoxLayout();
@@ -29,11 +35,19 @@ void ED2LineWidget::setupUI()
     QHBoxLayout *bottomRowLayout = new QHBoxLayout();
     bottomRowLayout->setSpacing(2);  // 减小间距以适应更多标签
     
-    // 创建出口标签（左上角）
-    m_exitLabel = new QLabel("ED生产线\n出口", this);
-    m_exitLabel->setFixedSize(80, 80);  // 减小尺寸
-    m_exitLabel->setStyleSheet("QLabel { background-color: #ff6b6b; color: white; border: 2px solid #333; border-radius: 5px; font-weight: bold; font-size: 10px; }");
+    // 创建出口标签（左上角）- 使用图片
+    m_exitLabel = new QLabel(this);
+    m_exitLabel->setFixedSize(80, 80);
+    m_exitLabel->setStyleSheet("QLabel { border: none; background: transparent; }");  // 无边框，透明背景
+    QPixmap exitPixmap(":/img/out.png");
+    if (!exitPixmap.isNull()) {
+        m_exitLabel->setPixmap(exitPixmap.scaled(80, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    } else {
+        // 如果图片加载失败，使用默认样式（无边框）
+        m_exitLabel->setStyleSheet("QLabel { background-color: #ff6b6b; border: none; border-radius: 5px; }");
+    }
     m_exitLabel->setAlignment(Qt::AlignCenter);
+    m_exitLabel->setScaledContents(true);
     topRowLayout->addWidget(m_exitLabel);
     
     // 创建上排15个位置标签（位置0-14）
@@ -53,11 +67,19 @@ void ED2LineWidget::setupUI()
     // 上排右侧空白
     topRowLayout->addStretch();
     
-    // 创建入口标签（下排最左边）
-    m_entryLabel = new QLabel("ED生产线\n入口", this);
-    m_entryLabel->setFixedSize(80, 80);  // 减小尺寸
-    m_entryLabel->setStyleSheet("QLabel { background-color: #4ecdc4; color: white; border: 2px solid #333; border-radius: 5px; font-weight: bold; font-size: 10px; }");
+    // 创建入口标签（下排最左边）- 使用图片
+    m_entryLabel = new QLabel(this);
+    m_entryLabel->setFixedSize(80, 80);
+    m_entryLabel->setStyleSheet("QLabel { border: none; background: transparent; }");  // 无边框，透明背景
+    QPixmap entryPixmap(":/img/in.png");
+    if (!entryPixmap.isNull()) {
+        m_entryLabel->setPixmap(entryPixmap.scaled(80, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    } else {
+        // 如果图片加载失败，使用默认样式（无边框）
+        m_entryLabel->setStyleSheet("QLabel { background-color: #4ecdc4; border: none; border-radius: 5px; }");
+    }
     m_entryLabel->setAlignment(Qt::AlignCenter);
+    m_entryLabel->setScaledContents(true);
     bottomRowLayout->addWidget(m_entryLabel);
     
     // 创建下排15个位置标签（位置15-29）
@@ -78,9 +100,35 @@ void ED2LineWidget::setupUI()
     // 下排右侧空白
     bottomRowLayout->addStretch();
     
-    // 将两行布局添加到主布局
-    mainVerticalLayout->addLayout(topRowLayout);
-    mainVerticalLayout->addLayout(bottomRowLayout);
+    // 将两行布局添加到左侧垂直布局
+    leftVerticalLayout->addLayout(topRowLayout);
+    leftVerticalLayout->addLayout(bottomRowLayout);
+    
+    // 将左侧垂直布局添加到主水平布局
+    mainHorizontalLayout->addLayout(leftVerticalLayout);
+    
+    // 创建方向标签（最右侧，横跨两行）
+    m_directionLabel = new QLabel(this);
+    m_directionLabel->setFixedSize(80, 170);  // 高度 = 2*80 + 5(间距) = 165，取170
+    m_directionLabel->setStyleSheet("QLabel { border: none; background: transparent; }");  // 无边框，透明背景
+    QPixmap directionPixmap(":/img/fangxiang.png");
+    if (!directionPixmap.isNull()) {
+        m_directionLabel->setPixmap(directionPixmap.scaled(80, 170, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+    } else {
+        // 如果图片加载失败，使用默认样式（无边框）
+        m_directionLabel->setStyleSheet("QLabel { background-color: #e0e0e0; border: none; border-radius: 5px; }");
+    }
+    m_directionLabel->setAlignment(Qt::AlignCenter);
+    m_directionLabel->setScaledContents(true);
+    // 创建一个包装布局，添加上边距以向下移动标签，使其与两行对齐
+    QVBoxLayout *directionWrapperLayout = new QVBoxLayout();
+    directionWrapperLayout->setContentsMargins(0, 0, 0, 0);
+    directionWrapperLayout->setSpacing(0);
+    directionWrapperLayout->addSpacing(30);  // 顶部间距，向下移动标签以对齐
+    directionWrapperLayout->addWidget(m_directionLabel);
+    directionWrapperLayout->addStretch();  // 添加底部弹性空间
+    // 添加到主布局，使用顶部对齐
+    mainHorizontalLayout->addLayout(directionWrapperLayout, 0);
 }
 
 void ED2LineWidget::addDataAtEntry(const QString &modelType, int quantity, const QString &color)
@@ -354,37 +402,94 @@ void ED2LineWidget::updateLabelDisplay(QLabel *label, const QString &modelType, 
     QString displayText = getDisplayText(modelType, quantity, status);
     label->setText(displayText);
     
-    // 如果状态为异常，使用红色背景
-    QString bgColor = color;
+    // 统一使用浅绿色背景，黑色字体（异常状态除外）
+    QString bgColor = "#90EE90";  // 浅绿色
+    QString textColor = "#000000";  // 黑色
+    
+    // 如果状态为异常，使用红色背景，白色字体
     if (status == "异常") {
         bgColor = "#ff6b6b";  // 红色
+        textColor = "white";  // 白色
     }
     
-    // 使用背景颜色
-    QColor qBgColor(bgColor);
-    QString textColor = qBgColor.lightness() > 128 ? "#333" : "white";
-    QString styleSheet = QString("QLabel { background-color: %1; border: 2px solid #333; border-radius: 5px; font-weight: bold; color: %2; font-size: 8px; }")
+    QString styleSheet = QString("QLabel { background-color: %1; border: 2px solid #333; border-radius: 5px; font-weight: bold; color: %2; font-size: 14px; }")
                         .arg(bgColor).arg(textColor);
     label->setStyleSheet(styleSheet);
 }
 
 QString ED2LineWidget::getDisplayText(const QString &modelType, int quantity, const QString &status) const
 {
+    // 分离数字和中文：将车型名称中的数字显示在第一行，中文显示在第二行
+    QString formattedModelType = formatModelType(modelType);
+    
     // 如果状态为异常，在车型名称下方显示"异常"
     if (status == "异常") {
-        return QString("%1\n异常").arg(modelType);
+        return QString("%1\n异常").arg(formattedModelType);
     }
-    return modelType;  // 正常状态只显示车型名称
+    return formattedModelType;
+}
+
+QString ED2LineWidget::formatModelType(const QString &modelType) const
+{
+    // 分离数字和中文部分
+    // 例如："443前悬" -> "443\n前悬"
+    
+    if (modelType.isEmpty()) {
+        return modelType;
+    }
+    
+    // 查找第一个非数字字符的位置
+    int firstNonDigitIndex = -1;
+    for (int i = 0; i < modelType.length(); ++i) {
+        QChar ch = modelType.at(i);
+        if (!ch.isDigit()) {
+            firstNonDigitIndex = i;
+            break;
+        }
+    }
+    
+    // 如果没有找到非数字字符，说明全部是数字，直接返回
+    if (firstNonDigitIndex == -1) {
+        return modelType;
+    }
+    
+    // 如果第一个字符就是非数字，说明没有数字部分，直接返回
+    if (firstNonDigitIndex == 0) {
+        return modelType;
+    }
+    
+    // 分离数字和中文部分
+    QString numberPart = modelType.left(firstNonDigitIndex);
+    QString textPart = modelType.mid(firstNonDigitIndex);
+    
+    // 如果中文部分为空，只返回数字
+    if (textPart.isEmpty()) {
+        return numberPart;
+    }
+    
+    // 返回：数字\n中文
+    return QString("%1\n%2").arg(numberPart).arg(textPart);
 }
 
 void ED2LineWidget::updateLineLabels(const QString &lineName)
 {
-    // 更新入口和出口标签，统一使用一个生产线名称
-    QString displayName = lineName.isEmpty() ? "ED生产线" : lineName;
-    m_entryLabel->setText(QString("%1\n入口").arg(displayName));
-    m_exitLabel->setText(QString("%1\n出口").arg(displayName));
+    // 入口和出口标签使用图片，不再显示文字
+    // 如果图片未加载，尝试重新加载
+    if (m_entryLabel->pixmap().isNull()) {
+        QPixmap entryPixmap(":/img/in.png");
+        if (!entryPixmap.isNull()) {
+            m_entryLabel->setPixmap(entryPixmap.scaled(80, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        }
+    }
     
-    qCInfo(logED2) << QString("生产线标签已更新 - 生产线名称:%1").arg(displayName);
+    if (m_exitLabel->pixmap().isNull()) {
+        QPixmap exitPixmap(":/img/out.png");
+        if (!exitPixmap.isNull()) {
+            m_exitLabel->setPixmap(exitPixmap.scaled(80, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        }
+    }
+    
+    qCInfo(logED2) << QString("生产线标签已更新 - 使用图片显示");
 }
 
 void ED2LineWidget::mouseDoubleClickEvent(QMouseEvent *event)

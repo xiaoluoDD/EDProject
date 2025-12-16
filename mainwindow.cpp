@@ -21,7 +21,6 @@ MainWindow::MainWindow(QWidget *parent)
     , m_database(new Database(this))
     , m_totalRecords(0)
     , m_totalRecordsED3(0)
-    , m_selectedColor("#4ECDC4")
     , m_isLoadingData(false)
     , m_warehouseEditEnabled(false)
     , m_tcpConnected(false)
@@ -126,7 +125,6 @@ void MainWindow::setupConnections()
     // 车型管理连接
     connect(ui->pushButton_add_model, &QPushButton::clicked, this, &MainWindow::onAddModel);
     connect(ui->pushButton_clear_models, &QPushButton::clicked, this, &MainWindow::onClearModels);
-    connect(ui->pushButton_color_picker, &QPushButton::clicked, this, &MainWindow::onColorPickerClicked);
     connect(ui->pushButton_refresh, &QPushButton::clicked, this, &MainWindow::updateModelComboBox);
     connect(m_modelManager, &ModelManager::modelAdded, this, &MainWindow::onModelAdded);
     connect(m_modelManager, &ModelManager::modelRemoved, this, &MainWindow::onModelRemoved);
@@ -261,9 +259,11 @@ void MainWindow::setupTable()
     m_summaryModelFilter = "";
     m_summarySearchPerformed = false;
     
-    // 初始化汇总统计日期时间选择器（设置为当前时间）
+    // 初始化汇总统计日期时间选择器
     QDateTime now = QDateTime::currentDateTime();
-    ui->dateTimeEdit_summary_start->setDateTime(now);
+    QDateTime yesterday = now.addDays(-1);  // 前一天
+    // 开始时间设置为前一天，结束时间设置为当前时间
+    ui->dateTimeEdit_summary_start->setDateTime(yesterday);
     ui->dateTimeEdit_summary_end->setDateTime(now);
     
     // 初始化汇总统计车型下拉框
@@ -1189,7 +1189,9 @@ void MainWindow::onAddModel()
         return;
     }
     
-    if (m_modelManager->addModel(code, name, quantity, m_selectedColor)) {
+    // 统一使用浅绿色背景，黑色字体
+    QString defaultColor = "#90EE90";  // 浅绿色
+    if (m_modelManager->addModel(code, name, quantity, defaultColor)) {
         ui->lineEdit_model_code->clear();
         ui->lineEdit_model_name->clear();
         ui->spinBox_model_quantity->setValue(1);
@@ -1237,21 +1239,6 @@ void MainWindow::onClearModels()
         qCInfo(logData) << "车型删除完成";
     } else {
         qCInfo(logData) << "用户取消删除操作";
-    }
-}
-
-void MainWindow::onColorPickerClicked()
-{
-    QColor currentColor = QColor(m_selectedColor);
-    QColor newColor = QColorDialog::getColor(currentColor, this, "选择车型颜色");
-    
-    if (newColor.isValid()) {
-        m_selectedColor = newColor.name();
-        // 更新颜色选择按钮的样式
-        ui->pushButton_color_picker->setStyleSheet(
-            QString("QPushButton { background-color: %1; color: white; border: 2px solid #333; border-radius: 3px; font-weight: bold; }")
-            .arg(m_selectedColor));
-        qCInfo(logData) << QString("颜色已选择: %1").arg(m_selectedColor);
     }
 }
 
@@ -1348,11 +1335,7 @@ void MainWindow::addModelTableRow(const ModelManager::ModelInfo &model)
     // 数量
     ui->tableWidget_models->setItem(row, 2, new QTableWidgetItem(QString::number(model.quantity)));
     
-    // 颜色 - 只显示颜色块，不显示十六进制值
-    QTableWidgetItem *colorItem = new QTableWidgetItem("");  // 空文本，只显示颜色背景
-    colorItem->setBackground(QColor(model.color));
-    colorItem->setTextAlignment(Qt::AlignCenter);  // 居中对齐
-    ui->tableWidget_models->setItem(row, 3, colorItem);
+    // 颜色列已移除，所有车型默认使用浅绿色
     
     // 检查筛选条件，如果新行不符合筛选条件则隐藏
     QMap<int, QString> *filters = getFiltersForTable(ui->tableWidget_models);
@@ -1402,11 +1385,7 @@ void MainWindow::updateModelTableRow(const ModelManager::ModelInfo &model)
             ui->tableWidget_models->setItem(i, 1, new QTableWidgetItem(model.name));
             ui->tableWidget_models->setItem(i, 2, new QTableWidgetItem(QString::number(model.quantity)));
             
-            // 更新颜色 - 只显示颜色块，不显示十六进制值
-            QTableWidgetItem *colorItem = new QTableWidgetItem("");  // 空文本，只显示颜色背景
-            colorItem->setBackground(QColor(model.color));
-            colorItem->setTextAlignment(Qt::AlignCenter);  // 居中对齐
-            ui->tableWidget_models->setItem(i, 3, colorItem);
+            // 颜色列已移除，所有车型默认使用浅绿色
             break;
         }
     }
@@ -3718,6 +3697,11 @@ void MainWindow::updateSummaryModelComboBox()
     for (const QString &model : sortedModels) {
         ui->comboBox_summary_filter_model->addItem(model, model);
     }
+    
+    // 设置下拉框的最小宽度，确保能显示长车型名称
+    ui->comboBox_summary_filter_model->setMinimumWidth(200);
+    // 设置下拉框的sizePolicy，允许水平扩展
+    ui->comboBox_summary_filter_model->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
 
 void MainWindow::onSummarySearchClicked()
@@ -3751,9 +3735,10 @@ void MainWindow::onSummarySearchClicked()
 
 void MainWindow::onSummaryFilterCleared()
 {
-    // 清除时间筛选
+    // 清除时间筛选，重置为前一天和当前时间
     QDateTime now = QDateTime::currentDateTime();
-    ui->dateTimeEdit_summary_start->setDateTime(now);
+    QDateTime yesterday = now.addDays(-1);  // 前一天
+    ui->dateTimeEdit_summary_start->setDateTime(yesterday);
     ui->dateTimeEdit_summary_end->setDateTime(now);
     m_summaryStartTime = QDateTime();
     m_summaryEndTime = QDateTime();

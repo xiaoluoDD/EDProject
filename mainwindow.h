@@ -75,7 +75,6 @@ private slots:
     void onED3PositionDoubleClicked(int position);  // ED3位置双击处理
     void onAddModel();
     void onClearModels();
-    void onColorPickerClicked();
     void onModelAdded(const ModelManager::ModelInfo &model);
     void onModelRemoved(const QString &code);
     void onModelUpdated(const ModelManager::ModelInfo &model);
@@ -200,9 +199,6 @@ private:
     // 状态信息
     int m_totalRecords;      // ED2记录总数
     int m_totalRecordsED3;   // ED3记录总数
-    
-    // 颜色选择
-    QString m_selectedColor;
     
     // 数据加载标志
     bool m_isLoadingData;
