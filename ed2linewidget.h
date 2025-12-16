@@ -64,7 +64,7 @@ private:
     // UI组件
     QHBoxLayout *m_mainLayout;
     QLabel *m_exitLabel;        // 出口标签
-    QLabel *m_positionLabels[30]; // 30个位置标签
+    QLabel *m_positionLabels[44]; // 44个位置标签
     QLabel *m_entryLabel;       // 入口标签
     QLabel *m_directionLabel;   // 方向标签（最右侧，横跨两行）
     
@@ -81,7 +81,7 @@ private:
             : modelType(model), quantity(qty), color(col), isEmpty(false), status(stat) {}
     };
     
-    PositionData m_positionData[30];
+    PositionData m_positionData[44];
 };
 
 #endif // ED2LINEWIDGET_H

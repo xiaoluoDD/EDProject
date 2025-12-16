@@ -37,11 +37,11 @@ void ED2LineWidget::setupUI()
     
     // 创建出口标签（左上角）- 使用图片
     m_exitLabel = new QLabel(this);
-    m_exitLabel->setFixedSize(80, 80);
+    m_exitLabel->setFixedSize(50, 80);
     m_exitLabel->setStyleSheet("QLabel { border: none; background: transparent; }");  // 无边框，透明背景
     QPixmap exitPixmap(":/img/out.png");
     if (!exitPixmap.isNull()) {
-        m_exitLabel->setPixmap(exitPixmap.scaled(80, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        m_exitLabel->setPixmap(exitPixmap.scaled(50, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     } else {
         // 如果图片加载失败，使用默认样式（无边框）
         m_exitLabel->setStyleSheet("QLabel { background-color: #ff6b6b; border: none; border-radius: 5px; }");
@@ -50,10 +50,10 @@ void ED2LineWidget::setupUI()
     m_exitLabel->setScaledContents(true);
     topRowLayout->addWidget(m_exitLabel);
     
-    // 创建上排15个位置标签（位置0-14）
-    for (int i = 0; i < 15; ++i) {
+    // 创建上排22个位置标签（位置0-21）
+    for (int i = 0; i < 22; ++i) {
         m_positionLabels[i] = new QLabel("", this);
-        m_positionLabels[i]->setFixedSize(50, 80);  // 变细以适应更多位置
+        m_positionLabels[i]->setFixedSize(40, 80);  // 变窄以适应更多位置
         m_positionLabels[i]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
         m_positionLabels[i]->setAlignment(Qt::AlignCenter);
         m_positionLabels[i]->setWordWrap(true);
@@ -69,11 +69,11 @@ void ED2LineWidget::setupUI()
     
     // 创建入口标签（下排最左边）- 使用图片
     m_entryLabel = new QLabel(this);
-    m_entryLabel->setFixedSize(80, 80);
+    m_entryLabel->setFixedSize(50, 80);
     m_entryLabel->setStyleSheet("QLabel { border: none; background: transparent; }");  // 无边框，透明背景
     QPixmap entryPixmap(":/img/in.png");
     if (!entryPixmap.isNull()) {
-        m_entryLabel->setPixmap(entryPixmap.scaled(80, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        m_entryLabel->setPixmap(entryPixmap.scaled(50, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     } else {
         // 如果图片加载失败，使用默认样式（无边框）
         m_entryLabel->setStyleSheet("QLabel { background-color: #4ecdc4; border: none; border-radius: 5px; }");
@@ -82,11 +82,11 @@ void ED2LineWidget::setupUI()
     m_entryLabel->setScaledContents(true);
     bottomRowLayout->addWidget(m_entryLabel);
     
-    // 创建下排15个位置标签（位置15-29）
+    // 创建下排22个位置标签（位置22-43）
     // 下排需要倒序排列以形成U型流动
-    for (int i = 29; i >= 15; --i) {  // 倒序添加
+    for (int i = 43; i >= 22; --i) {  // 倒序添加
         m_positionLabels[i] = new QLabel("", this);
-        m_positionLabels[i]->setFixedSize(50, 80);  // 变细以适应更多位置
+        m_positionLabels[i]->setFixedSize(40, 80);  // 变窄以适应更多位置
         m_positionLabels[i]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
         m_positionLabels[i]->setAlignment(Qt::AlignCenter);
         m_positionLabels[i]->setWordWrap(true);
@@ -109,11 +109,11 @@ void ED2LineWidget::setupUI()
     
     // 创建方向标签（最右侧，横跨两行）
     m_directionLabel = new QLabel(this);
-    m_directionLabel->setFixedSize(80, 170);  // 高度 = 2*80 + 5(间距) = 165，取170
+    m_directionLabel->setFixedSize(30, 170);  // 宽度缩小到30，高度 = 2*80 + 5(间距) = 165，取170
     m_directionLabel->setStyleSheet("QLabel { border: none; background: transparent; }");  // 无边框，透明背景
     QPixmap directionPixmap(":/img/fangxiang.png");
     if (!directionPixmap.isNull()) {
-        m_directionLabel->setPixmap(directionPixmap.scaled(80, 170, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+        m_directionLabel->setPixmap(directionPixmap.scaled(30, 170, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     } else {
         // 如果图片加载失败，使用默认样式（无边框）
         m_directionLabel->setStyleSheet("QLabel { background-color: #e0e0e0; border: none; border-radius: 5px; }");
@@ -143,7 +143,7 @@ void ED2LineWidget::addDataAtEntry(const QString &modelType, int quantity, const
     } else {
         // 检查是否所有位置都已满
         bool allFull = true;
-        for (int i = 0; i < 30; ++i) {
+        for (int i = 0; i < 44; ++i) {
             if (m_positionData[i].isEmpty) {
                 allFull = false;
                 break;
@@ -157,20 +157,20 @@ void ED2LineWidget::addDataAtEntry(const QString &modelType, int quantity, const
         }
     }
     
-    // U型布局的数据流动：入口(29) → 28→27→...→15 → 14→13→...→1 → 出口(0)
-    // 入口在下排最左边（位置29），出口在上排最左边（位置0）
-    // 将所有数据向前移动一格（从位置29向位置0移动）
+    // U型布局的数据流动：入口(43) → 42→41→...→22 → 21→20→...→1 → 出口(0)
+    // 入口在下排最左边（位置43），出口在上排最左边（位置0）
+    // 将所有数据向前移动一格（从位置43向位置0移动）
     moveDataForward();
     
-    // 在入口位置（位置29，下排最左边）添加新数据
-    m_positionData[29] = PositionData(modelType, quantity, color, "正常");  // 默认状态为正常
-    updateLabelDisplay(m_positionLabels[29], modelType, quantity, color, "正常");
+    // 在入口位置（位置43，下排最左边）添加新数据
+    m_positionData[43] = PositionData(modelType, quantity, color, "正常");  // 默认状态为正常
+    updateLabelDisplay(m_positionLabels[43], modelType, quantity, color, "正常");
     
     qCInfo(logED2) << QString("数据已添加到ED2线入口位置");
     
     // 输出调试信息
     qCInfo(logED2) << "当前所有位置状态:";
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 44; ++i) {
         if (!m_positionData[i].isEmpty) {
             qCInfo(logED2) << QString("位置%1: %2, 数量:%3").arg(i).arg(m_positionData[i].modelType).arg(m_positionData[i].quantity);
         } else {
@@ -211,10 +211,10 @@ bool ED2LineWidget::removeDataAtExitWithModelMatch(const QString &modelName)
 {
     qCInfo(logED2) << QString("开始查找匹配车型 - 目标车型:%1").arg(modelName);
     
-    // 从出口位置（位置0）开始，依次往回查找（向位置29方向）
+    // 从出口位置（位置0）开始，依次往回查找（向位置43方向）
     // 跳过异常状态，找到第一个正常状态的车型位置（无论是否匹配）
     int firstNormalPosition = -1;
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 44; ++i) {
         if (!m_positionData[i].isEmpty) {
             // 检查状态：如果是异常，跳过继续查找
             if (m_positionData[i].status == "异常") {
@@ -287,7 +287,7 @@ bool ED2LineWidget::removeDataAtExitWithModelMatch(const QString &modelName)
 
 void ED2LineWidget::clearAllData()
 {
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 44; ++i) {
         m_positionData[i].isEmpty = true;
         m_positionLabels[i]->setText("");
         m_positionLabels[i]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
@@ -297,7 +297,7 @@ void ED2LineWidget::clearAllData()
 QList<::PositionData> ED2LineWidget::getPositionData() const
 {
     QList<::PositionData> data;
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 44; ++i) {
         ::PositionData posData;
         posData.position = i;
         posData.modelType = m_positionData[i].modelType;
@@ -318,7 +318,7 @@ void ED2LineWidget::setPositionData(const QList<::PositionData> &data)
     
     // 设置新数据
     for (const ::PositionData &posData : data) {
-        if (!posData.isEmpty && posData.position >= 0 && posData.position < 30) {
+        if (!posData.isEmpty && posData.position >= 0 && posData.position < 44) {
             QString status = posData.status.isEmpty() ? "正常" : posData.status;
             // 使用包含status的构造函数
             m_positionData[posData.position] = PositionData(posData.modelType, posData.quantity, posData.color, status);
@@ -330,7 +330,7 @@ void ED2LineWidget::setPositionData(const QList<::PositionData> &data)
 // 更新指定位置的数据
 void ED2LineWidget::updatePositionData(int position, const QString &modelType, int quantity, const QString &color, const QString &status)
 {
-    if (position >= 0 && position < 30) {
+    if (position >= 0 && position < 44) {
         QString actualStatus = status.isEmpty() ? "正常" : status;
         // 使用包含status的构造函数
         m_positionData[position] = PositionData(modelType, quantity, color, actualStatus);
@@ -343,7 +343,7 @@ void ED2LineWidget::updatePositionData(int position, const QString &modelType, i
 // 清空指定位置的数据
 void ED2LineWidget::clearPositionData(int position)
 {
-    if (position >= 0 && position < 30) {
+    if (position >= 0 && position < 44) {
         m_positionData[position] = PositionData();  // 使用默认构造函数清空
         m_positionLabels[position]->setText("");
         m_positionLabels[position]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
@@ -354,7 +354,7 @@ void ED2LineWidget::clearPositionData(int position)
 void ED2LineWidget::moveDataRight()
 {
     // 从右到左移动数据（从出口向入口方向）
-    for (int i = 29; i > 0; --i) {
+    for (int i = 43; i > 0; --i) {
         m_positionData[i] = m_positionData[i - 1];  // 移动数据（包括status字段）
         if (!m_positionData[i].isEmpty) {
             // 使用实际的状态，而不是硬编码
@@ -374,12 +374,12 @@ void ED2LineWidget::moveDataRight()
 
 void ED2LineWidget::moveDataForward()
 {
-    // U型布局的数据流动：入口(29) → 28→27→...→15 → 14→13→...→1 → 出口(0)
-    // 入口在下排最左边（位置29），出口在上排最左边（位置0）
-    // 数据从入口向出口移动：29→28→27→...→15→14→13→...→1→0
+    // U型布局的数据流动：入口(43) → 42→41→...→22 → 21→20→...→1 → 出口(0)
+    // 入口在下排最左边（位置43），出口在上排最左边（位置0）
+    // 数据从入口向出口移动：43→42→41→...→22→21→20→...→1→0
     
-    // 从出口位置（位置0）开始，向前移动数据（从位置1到位置29）
-    for (int i = 0; i < 29; ++i) {
+    // 从出口位置（位置0）开始，向前移动数据（从位置1到位置43）
+    for (int i = 0; i < 43; ++i) {
         m_positionData[i] = m_positionData[i + 1];  // 移动数据（包括status字段）
         if (!m_positionData[i].isEmpty) {
             // 使用实际的状态，而不是硬编码
@@ -391,10 +391,10 @@ void ED2LineWidget::moveDataForward()
         }
     }
     
-    // 清空入口位置（位置29），为新数据做准备
-    m_positionData[29] = PositionData();  // 使用默认构造函数清空所有字段（包括status）
-    m_positionLabels[29]->setText("");
-    m_positionLabels[29]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
+    // 清空入口位置（位置43），为新数据做准备
+    m_positionData[43] = PositionData();  // 使用默认构造函数清空所有字段（包括status）
+    m_positionLabels[43]->setText("");
+    m_positionLabels[43]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
 }
 
 void ED2LineWidget::updateLabelDisplay(QLabel *label, const QString &modelType, int quantity, const QString &color, const QString &status)
@@ -478,14 +478,14 @@ void ED2LineWidget::updateLineLabels(const QString &lineName)
     if (m_entryLabel->pixmap().isNull()) {
         QPixmap entryPixmap(":/img/in.png");
         if (!entryPixmap.isNull()) {
-            m_entryLabel->setPixmap(entryPixmap.scaled(80, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            m_entryLabel->setPixmap(entryPixmap.scaled(50, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
         }
     }
     
     if (m_exitLabel->pixmap().isNull()) {
         QPixmap exitPixmap(":/img/out.png");
         if (!exitPixmap.isNull()) {
-            m_exitLabel->setPixmap(exitPixmap.scaled(80, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+            m_exitLabel->setPixmap(exitPixmap.scaled(50, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
         }
     }
     
@@ -495,7 +495,7 @@ void ED2LineWidget::updateLineLabels(const QString &lineName)
 void ED2LineWidget::mouseDoubleClickEvent(QMouseEvent *event)
 {
     // 查找被双击的标签
-    for (int i = 0; i < 30; ++i) {
+    for (int i = 0; i < 44; ++i) {
         if (m_positionLabels[i] && m_positionLabels[i]->geometry().contains(event->pos())) {
             // 允许空白位置也能编辑
             qCInfo(logED2) << QString("位置%1被双击，触发编辑").arg(i);

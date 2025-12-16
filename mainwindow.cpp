@@ -67,18 +67,18 @@ void MainWindow::setupUI()
     ui->gridLayout_data_tab->setColumnStretch(1, 1); // 第二列拉伸比例1
     
     // 设置ED2表格列宽
-    ui->tableWidget_data->setColumnWidth(0, 150); // 记录时间
-    ui->tableWidget_data->setColumnWidth(1, 80);   // 车型代码
-    ui->tableWidget_data->setColumnWidth(2, 100);  // 车型名称
-    ui->tableWidget_data->setColumnWidth(3, 60);   // 数量
-    ui->tableWidget_data->setColumnWidth(4, 80);   // 状态
+    ui->tableWidget_data->setColumnWidth(0, 135); // 记录时间（缩短但保证完整显示）
+    ui->tableWidget_data->setColumnWidth(1, 70);   // 车型代码（缩短但保证完整显示）
+    ui->tableWidget_data->setColumnWidth(2, 80);  // 车型名称（缩短）
+    ui->tableWidget_data->setColumnWidth(3, 50);   // 数量（缩短）
+    ui->tableWidget_data->setColumnWidth(4, 60);   // 状态（缩短）
     
     // 设置ED3表格列宽（与ED2相同）
-    ui->tableWidget_ed3_data->setColumnWidth(0, 150); // 记录时间
-    ui->tableWidget_ed3_data->setColumnWidth(1, 80);   // 车型代码
-    ui->tableWidget_ed3_data->setColumnWidth(2, 100);  // 车型名称
-    ui->tableWidget_ed3_data->setColumnWidth(3, 60);   // 数量
-    ui->tableWidget_ed3_data->setColumnWidth(4, 80);   // 状态
+    ui->tableWidget_ed3_data->setColumnWidth(0, 135); // 记录时间（缩短但保证完整显示）
+    ui->tableWidget_ed3_data->setColumnWidth(1, 70);   // 车型代码（缩短但保证完整显示）
+    ui->tableWidget_ed3_data->setColumnWidth(2, 80);  // 车型名称（缩短）
+    ui->tableWidget_ed3_data->setColumnWidth(3, 50);   // 数量（缩短）
+    ui->tableWidget_ed3_data->setColumnWidth(4, 60);   // 状态（缩短）
     
     // 设置状态栏
     statusBar()->showMessage("就绪");
@@ -3607,7 +3607,7 @@ void MainWindow::addAssemblyRecordToTable(const AssemblyRecord &record)
     
     // 如果已执行搜索，更新汇总统计
     if (m_summarySearchPerformed) {
-        updateAssemblySummary();
+    updateAssemblySummary();
     }
 }
 
@@ -3633,7 +3633,7 @@ void MainWindow::updateAssemblySummary()
             if (!recordDateTime.isValid()) {
                 // 尝试24小时制格式
                 recordDateTime = QDateTime::fromString(dateTimeStr, "yyyy-MM-dd HH:mm:ss");
-            }
+                }
             if (!recordDateTime.isValid()) {
                 // 尝试只包含日期的格式
                 recordDateTime = QDateTime::fromString(dateTimeStr, "yyyy-MM-dd");
@@ -3681,7 +3681,7 @@ void MainWindow::updateSummaryModelComboBox()
     QTableWidget *table = ui->tableWidget_assembly;
     QSet<QString> uniqueModels;
     
-    for (int row = 0; row < table->rowCount(); ++row) {
+        for (int row = 0; row < table->rowCount(); ++row) {
         QTableWidgetItem *item = table->item(row, 1);  // 车型名称列
         if (item && !item->text().isEmpty()) {
             uniqueModels.insert(item->text());
