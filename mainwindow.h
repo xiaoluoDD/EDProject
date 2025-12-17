@@ -149,6 +149,7 @@ private:
     void updateWarehouseOnExit(const QString &modelName, int trayCount = 1);  // 取出时更新库区数据
     void updateWarehouseOnAgtEmptyTrayIn(const QString &modelName);  // AGT空托盘搬入时更新库区数据
     void updateWarehouseOnAssembly(const QString &modelName);  // 总装时更新库区数据
+    void updateWarehouseEmptyTrayOnAbnormalExit(const QString &modelName);  // 异常取出时，如果设置了addEmptyTray标志，更新库区空托盘+1
     void loadPasswordFromDatabase();  // 从数据库加载密码
     QString getWarehousePassword();  // 获取库区管理密码
     void setupAgtSlotTable();  // 设置AGT滑槽记录表格
@@ -208,6 +209,8 @@ private:
     QString m_ed3ExitStatus;  // ED3取出时的状态
     QMap<QString, QString> m_ed2RecordStatusMap;  // 保存ED2记录的状态（key: recordTime+modelType+operation）
     QMap<QString, QString> m_ed3RecordStatusMap;  // 保存ED3记录的状态（key: recordTime+modelType+operation）
+    QMap<QString, bool> m_ed2ExitAddEmptyTrayMap;  // 保存ED2异常取出时的addEmptyTray标志（key: modelType）
+    QMap<QString, bool> m_ed3ExitAddEmptyTrayMap;  // 保存ED3异常取出时的addEmptyTray标志（key: modelType）
     
     // 表格筛选相关
     QMap<int, QString> m_ed2Filters;  // ED2表格的筛选条件（列索引 -> 筛选值）

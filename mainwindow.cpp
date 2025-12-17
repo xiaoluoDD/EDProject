@@ -715,7 +715,19 @@ void MainWindow::onED3DataExited(const QString &modelType, const QString &quanti
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
-        qCInfo(logData) << QString("ED3线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
+        // 异常取出：检查是否有addEmptyTray标志
+        // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
+        bool addEmptyTray = m_ed3ExitAddEmptyTrayMap.value(modelType, false);
+        
+        if (addEmptyTray) {
+            // 如果有addEmptyTray标志，更新库区的空托盘+1
+            qCInfo(logData) << QString("ED3线异常取出（带空托盘+1标志） - 车型:%1，更新库区空托盘+1").arg(modelType);
+            updateWarehouseEmptyTrayOnAbnormalExit(modelType);
+            // 使用后清除标志
+            m_ed3ExitAddEmptyTrayMap.remove(modelType);
+        } else {
+            qCInfo(logData) << QString("ED3线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
+        }
     }
     
     // 更新状态栏
@@ -760,7 +772,19 @@ void MainWindow::onED3DataExitedWithStatus(const QString &modelType, const QStri
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
-        qCInfo(logData) << QString("ED3线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
+        // 异常取出：检查是否有addEmptyTray标志
+        // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
+        bool addEmptyTray = m_ed3ExitAddEmptyTrayMap.value(modelType, false);
+        
+        if (addEmptyTray) {
+            // 如果有addEmptyTray标志，更新库区的空托盘+1
+            qCInfo(logData) << QString("ED3线异常取出（带空托盘+1标志） - 车型:%1，更新库区空托盘+1").arg(modelType);
+            updateWarehouseEmptyTrayOnAbnormalExit(modelType);
+            // 使用后清除标志
+            m_ed3ExitAddEmptyTrayMap.remove(modelType);
+        } else {
+            qCInfo(logData) << QString("ED3线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
+        }
     }
     
     // 更新状态栏
@@ -808,7 +832,19 @@ void MainWindow::onED2DataExited(const QString &modelType, const QString &quanti
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
-        qCInfo(logData) << QString("ED2线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
+        // 异常取出：检查是否有addEmptyTray标志
+        // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
+        bool addEmptyTray = m_ed2ExitAddEmptyTrayMap.value(modelType, false);
+        
+        if (addEmptyTray) {
+            // 如果有addEmptyTray标志，更新库区的空托盘+1
+            qCInfo(logData) << QString("ED2线异常取出（带空托盘+1标志） - 车型:%1，更新库区空托盘+1").arg(modelType);
+            updateWarehouseEmptyTrayOnAbnormalExit(modelType);
+            // 使用后清除标志
+            m_ed2ExitAddEmptyTrayMap.remove(modelType);
+        } else {
+            qCInfo(logData) << QString("ED2线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
+        }
     }
     
     // 更新状态栏
@@ -859,7 +895,19 @@ void MainWindow::onED2DataExitedWithStatus(const QString &modelType, const QStri
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
-        qCInfo(logData) << QString("ED2线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
+        // 异常取出：检查是否有addEmptyTray标志
+        // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
+        bool addEmptyTray = m_ed2ExitAddEmptyTrayMap.value(modelType, false);
+        
+        if (addEmptyTray) {
+            // 如果有addEmptyTray标志，更新库区的空托盘+1
+            qCInfo(logData) << QString("ED2线异常取出（带空托盘+1标志） - 车型:%1，更新库区空托盘+1").arg(modelType);
+            updateWarehouseEmptyTrayOnAbnormalExit(modelType);
+            // 使用后清除标志
+            m_ed2ExitAddEmptyTrayMap.remove(modelType);
+        } else {
+            qCInfo(logData) << QString("ED2线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
+        }
     }
     
     // 更新状态栏
@@ -1673,6 +1721,23 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
             
             qCInfo(logData) << QString("出口操作 - 车型代码:%1, 车型名称:%2").arg(modelCode).arg(modelName);
             
+            // 在取出之前，先从数据库加载位置数据，检查所有异常位置是否有addEmptyTray标志
+            // 注意：需要检查所有异常位置，而不仅仅是目标车型，因为removeDataAtExitWithModelMatch可能会先出掉其他异常车型
+            QList<PositionData> ed2Positions = m_database->loadPositionData("ED2");
+            for (const PositionData &pos : ed2Positions) {
+                if (pos.status == "异常" && pos.addEmptyTray && !pos.isEmpty) {
+                    m_ed2ExitAddEmptyTrayMap[pos.modelType] = true;
+                    qCInfo(logData) << QString("ED2位置%1的异常车型%2设置了addEmptyTray标志").arg(pos.position).arg(pos.modelType);
+                }
+            }
+            QList<PositionData> ed3Positions = m_database->loadPositionData("ED3");
+            for (const PositionData &pos : ed3Positions) {
+                if (pos.status == "异常" && pos.addEmptyTray && !pos.isEmpty) {
+                    m_ed3ExitAddEmptyTrayMap[pos.modelType] = true;
+                    qCInfo(logData) << QString("ED3位置%1的异常车型%2设置了addEmptyTray标志").arg(pos.position).arg(pos.modelType);
+                }
+            }
+            
             // 从ED2和ED3可视化界面查找并取出匹配的车型
             bool ed2Removed = ui->ed2LineWidget->removeDataAtExitWithModelMatch(modelName);
             bool ed3Removed = ui->ed3LineWidget->removeDataAtExitWithModelMatch(modelName);
@@ -2386,6 +2451,7 @@ void MainWindow::onED2PositionDoubleClicked(int position)
         
         QString newModelName = dialog.getSelectedModelName();
         QString newStatus = dialog.getSelectedStatus();
+        bool addEmptyTray = dialog.getAddEmptyTray();
         
         // 查找新车型的信息
         ModelManager::ModelInfo newModelInfo;
@@ -2403,7 +2469,7 @@ void MainWindow::onED2PositionDoubleClicked(int position)
             return;
         }
         
-        // 更新可视化界面
+        // 更新可视化界面（注意：可视化界面不存储addEmptyTray，只在数据库中存储）
         ui->ed2LineWidget->updatePositionData(position, newModelName, newModelInfo.quantity, newModelInfo.color, newStatus);
         
         // 更新或新增数据库位置数据
@@ -2414,6 +2480,7 @@ void MainWindow::onED2PositionDoubleClicked(int position)
         updatedData.color = newModelInfo.color;
         updatedData.isEmpty = false;
         updatedData.status = newStatus;
+        updatedData.addEmptyTray = addEmptyTray;
         
         if (m_database->savePositionData(updatedData, position, "ED2")) {
             qCInfo(logData) << QString("ED2位置%1数据已保存到数据库").arg(position);
@@ -2480,8 +2547,11 @@ void MainWindow::onED3PositionDoubleClicked(int position)
     if (!isNewPosition) {
         dialog.setCurrentModelName(currentData.modelType);
         dialog.setCurrentStatus(currentData.status.isEmpty() ? "正常" : currentData.status);
+        // 设置是否空托盘+1（从数据库加载的数据中获取）
+        dialog.setAddEmptyTray(currentData.addEmptyTray);
     } else {
         dialog.setCurrentStatus("正常");  // 新位置默认状态为"正常"
+        dialog.setAddEmptyTray(false);  // 默认为否
     }
     
     // 显示对话框
@@ -2514,6 +2584,7 @@ void MainWindow::onED3PositionDoubleClicked(int position)
         
         QString newModelName = dialog.getSelectedModelName();
         QString newStatus = dialog.getSelectedStatus();
+        bool addEmptyTray = dialog.getAddEmptyTray();
         
         // 查找新车型的信息
         ModelManager::ModelInfo newModelInfo;
@@ -2531,7 +2602,7 @@ void MainWindow::onED3PositionDoubleClicked(int position)
             return;
         }
         
-        // 更新可视化界面
+        // 更新可视化界面（注意：可视化界面不存储addEmptyTray，只在数据库中存储）
         ui->ed3LineWidget->updatePositionData(position, newModelName, newModelInfo.quantity, newModelInfo.color, newStatus);
         
         // 更新或新增数据库位置数据
@@ -2542,6 +2613,7 @@ void MainWindow::onED3PositionDoubleClicked(int position)
         updatedData.color = newModelInfo.color;
         updatedData.isEmpty = false;
         updatedData.status = newStatus;
+        updatedData.addEmptyTray = addEmptyTray;
         
         if (m_database->savePositionData(updatedData, position, "ED3")) {
             qCInfo(logData) << QString("ED3位置%1数据已保存到数据库").arg(position);
@@ -3259,6 +3331,67 @@ void MainWindow::updateWarehouseOnAssembly(const QString &modelName)
     }
 }
 
+void MainWindow::updateWarehouseEmptyTrayOnAbnormalExit(const QString &modelName)
+{
+    qCInfo(logData) << QString("异常取出（带空托盘+1标志） - 更新库区空托盘 - 车型:%1").arg(modelName);
+    
+    // 从车型管理获取车型代码
+    QString modelCode = "";
+    
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    for (const auto &model : models) {
+        if (model.name == modelName) {
+            modelCode = model.code;
+            break;
+        }
+    }
+    
+    if (modelCode.isEmpty()) {
+        qCWarning(logData) << QString("未找到车型:%1的代码，无法更新库区数据").arg(modelName);
+        return;
+    }
+    
+    // 从数据库加载库区数据
+    QList<WarehouseArea> warehouses = m_database->loadWarehouseAreas();
+    WarehouseArea warehouse;
+    bool found = false;
+    
+    for (const WarehouseArea &wh : warehouses) {
+        if (wh.modelCode == modelCode) {
+            warehouse = wh;
+            found = true;
+            break;
+        }
+    }
+    
+    if (!found) {
+        // 如果库区中没有该车型，创建一个新的记录
+        warehouse.modelCode = modelCode;
+        warehouse.modelName = modelName;
+        warehouse.quantity = 0;
+        warehouse.fullTrayCount = 0;
+        warehouse.emptyTrayCount = 0;
+    }
+    
+    // 更新库区数据：
+    // 1. 数量不变
+    // 2. 实托盘数量不变
+    // 3. 空托盘数量 +1（异常取出时，如果设置了addEmptyTray标志，空托盘+1）
+    warehouse.emptyTrayCount += 1;
+    
+    // 保存到数据库
+    if (m_database->saveWarehouseArea(warehouse)) {
+        qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 车型名称:%2, 空托盘:%3(+1)")
+                        .arg(warehouse.modelCode).arg(warehouse.modelName)
+                        .arg(warehouse.emptyTrayCount);
+        
+        // 更新表格显示
+        updateWarehouseTableRow(warehouse);
+    } else {
+        qCWarning(logData) << "库区数据更新失败";
+    }
+}
+
 void MainWindow::onEditWarehouseClicked()
 {
     qCInfo(logData) << "用户点击修改数量按钮";
@@ -3868,6 +4001,16 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     
+                    // 在取出之前，先从数据库加载位置数据，检查所有异常位置是否有addEmptyTray标志
+                    // 注意：需要检查所有异常位置，而不仅仅是目标车型，因为removeDataAtExitWithModelMatch可能会先出掉其他异常车型
+                    QList<PositionData> ed2Positions = m_database->loadPositionData("ED2");
+                    for (const PositionData &pos : ed2Positions) {
+                        if (pos.status == "异常" && pos.addEmptyTray && !pos.isEmpty) {
+                            m_ed2ExitAddEmptyTrayMap[pos.modelType] = true;
+                            qCInfo(logData) << QString("ED2位置%1的异常车型%2设置了addEmptyTray标志").arg(pos.position).arg(pos.modelType);
+                        }
+                    }
+                    
                     // 从可视化界面移除（会自动发出dataExitedWithStatus信号，触发onED2DataExitedWithStatus创建记录）
                     bool removed = ui->ed2LineWidget->removeDataAtExitWithModelMatch(modelInfo.name);
                     
@@ -3963,6 +4106,16 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
                     
+                    // 在取出之前，先从数据库加载位置数据，检查所有异常位置是否有addEmptyTray标志
+                    // 注意：需要检查所有异常位置，而不仅仅是目标车型，因为removeDataAtExitWithModelMatch可能会先出掉其他异常车型
+                    QList<PositionData> ed2Positions = m_database->loadPositionData("ED2");
+                    for (const PositionData &pos : ed2Positions) {
+                        if (pos.status == "异常" && pos.addEmptyTray && !pos.isEmpty) {
+                            m_ed2ExitAddEmptyTrayMap[pos.modelType] = true;
+                            qCInfo(logData) << QString("ED2位置%1的异常车型%2设置了addEmptyTray标志").arg(pos.position).arg(pos.modelType);
+                        }
+                    }
+                    
                     // 从可视化界面移除（会自动发出dataExitedWithStatus信号，触发onED2DataExitedWithStatus创建记录）
                     bool removed = ui->ed2LineWidget->removeDataAtExitWithModelMatch(modelInfo.name);
                     
@@ -3998,6 +4151,16 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 QString modelCodeHexStr = QString::number(ed3ExitModelCode, 16).toUpper();  // 用于日志显示
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    
+                    // 在取出之前，先从数据库加载位置数据，检查所有异常位置是否有addEmptyTray标志
+                    // 注意：需要检查所有异常位置，而不仅仅是目标车型，因为removeDataAtExitWithModelMatch可能会先出掉其他异常车型
+                    QList<PositionData> ed3Positions = m_database->loadPositionData("ED3");
+                    for (const PositionData &pos : ed3Positions) {
+                        if (pos.status == "异常" && pos.addEmptyTray && !pos.isEmpty) {
+                            m_ed3ExitAddEmptyTrayMap[pos.modelType] = true;
+                            qCInfo(logData) << QString("ED3位置%1的异常车型%2设置了addEmptyTray标志").arg(pos.position).arg(pos.modelType);
+                        }
+                    }
                     
                     // 从可视化界面移除（会自动发出dataExitedWithStatus信号，触发onED3DataExitedWithStatus创建记录）
                     bool removed = ui->ed3LineWidget->removeDataAtExitWithModelMatch(modelInfo.name);
@@ -4093,6 +4256,16 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 QString modelCodeHexStr = QString::number(ed3ExitModelCode, 16).toUpper();  // 用于日志显示
                 if (m_modelManager->hasModel(modelCodeStr)) {
                     ModelManager::ModelInfo modelInfo = m_modelManager->getModelInfo(modelCodeStr);
+                    
+                    // 在取出之前，先从数据库加载位置数据，检查所有异常位置是否有addEmptyTray标志
+                    // 注意：需要检查所有异常位置，而不仅仅是目标车型，因为removeDataAtExitWithModelMatch可能会先出掉其他异常车型
+                    QList<PositionData> ed3Positions = m_database->loadPositionData("ED3");
+                    for (const PositionData &pos : ed3Positions) {
+                        if (pos.status == "异常" && pos.addEmptyTray && !pos.isEmpty) {
+                            m_ed3ExitAddEmptyTrayMap[pos.modelType] = true;
+                            qCInfo(logData) << QString("ED3位置%1的异常车型%2设置了addEmptyTray标志").arg(pos.position).arg(pos.modelType);
+                        }
+                    }
                     
                     // 从可视化界面移除（会自动发出dataExitedWithStatus信号，触发onED3DataExitedWithStatus创建记录）
                     bool removed = ui->ed3LineWidget->removeDataAtExitWithModelMatch(modelInfo.name);

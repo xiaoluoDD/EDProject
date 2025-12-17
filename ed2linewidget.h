@@ -75,10 +75,11 @@ private:
         QString color;
         bool isEmpty;
         QString status;  // 状态：正常/异常
+        bool addEmptyTray;  // 是否空托盘+1（只有状态为异常时才能设置为true）
         
-        PositionData() : quantity(0), isEmpty(true), status("正常") {}
+        PositionData() : quantity(0), isEmpty(true), status("正常"), addEmptyTray(false) {}
         PositionData(const QString &model, int qty, const QString &col = "#4ECDC4", const QString &stat = "正常") 
-            : modelType(model), quantity(qty), color(col), isEmpty(false), status(stat) {}
+            : modelType(model), quantity(qty), color(col), isEmpty(false), status(stat), addEmptyTray(false) {}
     };
     
     PositionData m_positionData[44];
