@@ -149,6 +149,7 @@ private:
     void updateWarehouseOnExit(const QString &modelName, int trayCount = 1);  // 取出时更新库区数据
     void updateWarehouseOnAgtEmptyTrayIn(const QString &modelName);  // AGT空托盘搬入时更新库区数据
     void updateWarehouseOnAssembly(const QString &modelName);  // 总装时更新库区数据
+    void updateWarehouseOnBackup(const QString &modelName);  // BACKUP时更新库区数据（实托盘-1，数量减少，空托盘+1）
     void updateWarehouseEmptyTrayOnAbnormalExit(const QString &modelName);  // 异常取出时，如果设置了addEmptyTray标志，更新库区空托盘+1
     void loadPasswordFromDatabase();  // 从数据库加载密码
     QString getWarehousePassword();  // 获取库区管理密码
@@ -162,6 +163,7 @@ private:
     void saveAssemblyRecordToDatabase(const AssemblyRecord &record);  // 保存总装记录到数据库
     void updateAssemblySummary();  // 更新总装记录汇总统计
     void updateSummaryModelComboBox();  // 更新汇总统计车型下拉框
+    void updateAssemblyModelComboBox();  // 更新总装界面车型下拉框
     void updateTableRecordForPosition(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
     void updateTableRecordStatus(const QString &lineName, const QString &modelName, const QString &status);
     void updateTrayRecordInDatabase(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);

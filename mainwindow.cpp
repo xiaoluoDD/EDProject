@@ -7,6 +7,7 @@
 #include <QPoint>
 #include <QInputDialog>
 #include <QLineEdit>
+#include <algorithm>
 
 // 定义默认密码常量（底层不可修改密码）
 const QString MainWindow::DEFAULT_WAREHOUSE_PASSWORD = "666888";
@@ -223,6 +224,12 @@ void MainWindow::setupConnections()
     // 汇总统计筛选连接
     connect(ui->pushButton_summary_search, &QPushButton::clicked, this, &MainWindow::onSummarySearchClicked);
     connect(ui->pushButton_summary_filter_clear, &QPushButton::clicked, this, &MainWindow::onSummaryFilterCleared);
+    
+    // BACKUP复选框连接 - 控制车型下拉框的启用状态
+    connect(ui->checkBox_assembly_backup, &QCheckBox::toggled, this, [this](bool checked) {
+        ui->comboBox_assembly_model->setEnabled(checked);
+        ui->label_assembly_model->setEnabled(checked);
+    });
 }
 
 void MainWindow::setupTable()
@@ -298,6 +305,13 @@ void MainWindow::setupTable()
     
     // 初始化汇总统计车型下拉框
     updateSummaryModelComboBox();
+    
+    // 初始化总装界面车型下拉框
+    updateAssemblyModelComboBox();
+    
+    // 初始化总装界面车型下拉框状态（默认禁用，因为复选框未选中）
+    ui->comboBox_assembly_model->setEnabled(false);
+    ui->label_assembly_model->setEnabled(false);
     
     // 初始化总装记录汇总统计（显示0，因为还未执行搜索）
     m_summarySearchPerformed = false;
@@ -1324,6 +1338,7 @@ void MainWindow::onModelAdded(const ModelManager::ModelInfo &model)
 {
     qCInfo(logData) << QString("车型已添加 - 代码:%1, 名称:%2").arg(model.code).arg(model.name);
     updateModelComboBox();
+    updateAssemblyModelComboBox();
     
     // 只有在非加载数据时才添加到表格和保存到数据库
     if (!m_isLoadingData) {
@@ -1348,6 +1363,7 @@ void MainWindow::onModelRemoved(const QString &code)
 {
     qCInfo(logData) << QString("车型已移除 - 代码:%1").arg(code);
     updateModelComboBox();
+    updateAssemblyModelComboBox();
     removeModelTableRow(code);
     
     // 同时从库存区删除
@@ -1366,6 +1382,7 @@ void MainWindow::onModelUpdated(const ModelManager::ModelInfo &model)
 {
     qCInfo(logData) << QString("车型已更新 - 代码:%1, 名称:%2").arg(model.code).arg(model.name);
     updateModelTableRow(model);
+    updateAssemblyModelComboBox();
     
     // 同时更新库存区的车型名称
     for (int i = 0; i < ui->tableWidget_warehouse->rowCount(); ++i) {
@@ -1397,6 +1414,7 @@ void MainWindow::onModelsCleared()
     qCInfo(logData) << "所有车型已清空";
     // ui->comboBox_model->clear(); // UI元素已删除
     ui->tableWidget_models->setRowCount(0);
+    updateAssemblyModelComboBox();
 }
 
 void MainWindow::addModelTableRow(const ModelManager::ModelInfo &model)
@@ -3362,6 +3380,83 @@ void MainWindow::updateWarehouseOnAssembly(const QString &modelName)
     }
 }
 
+void MainWindow::updateWarehouseOnBackup(const QString &modelName)
+{
+    qCInfo(logData) << QString("BACKUP - 更新库区数据 - 车型:%1").arg(modelName);
+    
+    // 从车型管理获取车型代码和每个托盘的数量
+    QString modelCode = "";
+    int quantityPerTray = 0;
+    
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    for (const auto &model : models) {
+        if (model.name == modelName) {
+            modelCode = model.code;
+            quantityPerTray = model.quantity;
+            break;
+        }
+    }
+    
+    if (modelCode.isEmpty()) {
+        qCWarning(logData) << QString("未找到车型:%1的代码，无法更新库区数据").arg(modelName);
+        return;
+    }
+    
+    // 从数据库加载库区数据
+    QList<WarehouseArea> warehouses = m_database->loadWarehouseAreas();
+    WarehouseArea warehouse;
+    bool found = false;
+    
+    for (const WarehouseArea &wh : warehouses) {
+        if (wh.modelCode == modelCode) {
+            warehouse = wh;
+            found = true;
+            break;
+        }
+    }
+    
+    if (!found) {
+        // 如果库区中没有该车型，创建一个新的记录
+        warehouse.modelCode = modelCode;
+        warehouse.modelName = modelName;
+        warehouse.quantity = 0;
+        warehouse.fullTrayCount = 0;
+        warehouse.emptyTrayCount = 0;
+    }
+    
+    // 更新库区数据（BACKUP操作）：
+    // 1. 数量减少 = 车型管理绑定的数量
+    if (warehouse.quantity >= quantityPerTray) {
+        warehouse.quantity -= quantityPerTray;
+    } else {
+        qCWarning(logData) << QString("车型:%1的数量不足，当前:%2, 需要减少:%3").arg(modelName).arg(warehouse.quantity).arg(quantityPerTray);
+        warehouse.quantity = 0;  // 设置为0，避免负数
+    }
+    
+    // 2. 实托盘 -1
+    if (warehouse.fullTrayCount > 0) {
+        warehouse.fullTrayCount -= 1;
+    } else {
+        qCWarning(logData) << QString("车型:%1的实托盘数量为0，无法减少").arg(modelName);
+    }
+    
+    // 3. 空托盘 +1
+    warehouse.emptyTrayCount += 1;
+    
+    // 保存到数据库
+    if (m_database->saveWarehouseArea(warehouse)) {
+        qCInfo(logData) << QString("BACKUP库区数据已更新 - 车型代码:%1, 车型名称:%2, 数量:%3(-%4), 实托盘:%5(-1), 空托盘:%6(+1)")
+                        .arg(warehouse.modelCode).arg(warehouse.modelName)
+                        .arg(warehouse.quantity).arg(quantityPerTray)
+                        .arg(warehouse.fullTrayCount).arg(warehouse.emptyTrayCount);
+        
+        // 更新表格显示
+        updateWarehouseTableRow(warehouse);
+    } else {
+        qCWarning(logData) << "BACKUP库区数据更新失败";
+    }
+}
+
 void MainWindow::updateWarehouseEmptyTrayOnAbnormalExit(const QString &modelName)
 {
     qCInfo(logData) << QString("异常取出（带空托盘+1标志） - 更新库区空托盘 - 车型:%1").arg(modelName);
@@ -3865,6 +3960,31 @@ void MainWindow::updateSummaryModelComboBox()
     ui->comboBox_summary_filter_model->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 }
 
+void MainWindow::updateAssemblyModelComboBox()
+{
+    // 从ModelManager获取所有车型
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    
+    // 更新下拉框
+    ui->comboBox_assembly_model->clear();
+    ui->comboBox_assembly_model->addItem("请选择车型", "");  // 添加默认选项
+    
+    // 按车型名称排序
+    QList<ModelManager::ModelInfo> sortedModels = models;
+    std::sort(sortedModels.begin(), sortedModels.end(), 
+              [](const ModelManager::ModelInfo &a, const ModelManager::ModelInfo &b) {
+                  return a.name < b.name;
+              });
+    
+    // 添加车型到下拉框（显示车型名称，存储车型代码）
+    for (const auto &model : sortedModels) {
+        ui->comboBox_assembly_model->addItem(model.name, model.code);
+    }
+    
+    // 设置下拉框的最小宽度
+    ui->comboBox_assembly_model->setMinimumWidth(150);
+}
+
 void MainWindow::onSummarySearchClicked()
 {
     // 获取开始时间和结束时间
@@ -4316,15 +4436,51 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
     }
     
     // 4. 处理总装记录（字节13，索引12）
-    // 位标志：1=总装1（bit 0），2=总装2（bit 1），4=总装3（bit 2）
+    // 位标志：1=总装1（bit 0），2=总装2（bit 1），4=总装3（bit 2），8=backup（bit 3）
     // 重要规则：只有当状态字节的对应位为1时，才处理对应的车型代码
-    if (assemblyStatus != 0x00) {
-        qCInfo(logData) << QString("总装状态字节: 0x%1").arg(assemblyStatus, 2, 16, QChar('0')).toUpper();
+    
+    // 先检查backup位（0x08）
+    bool backupTriggered = (assemblyStatus & 0x08) != 0;  // backup状态位（bit 3）
+    if (backupTriggered) {
+        qCInfo(logData) << "检测到backup位触发（0x08）";
+        
+        // 检查backup复选框是否选中
+        if (ui->checkBox_assembly_backup->isChecked()) {
+            // 检查车型下拉框是否选择了车型
+            int currentIndex = ui->comboBox_assembly_model->currentIndex();
+            if (currentIndex > 0) {  // 大于0表示选择了车型（0是"请选择车型"）
+                QString modelCode = ui->comboBox_assembly_model->currentData().toString();
+                QString modelName = ui->comboBox_assembly_model->currentText();
+                
+                if (!modelCode.isEmpty() && !modelName.isEmpty()) {
+                    qCInfo(logData) << QString("BACKUP操作触发 - 车型代码:%1, 车型名称:%2").arg(modelCode).arg(modelName);
+                    
+                    // 执行backup操作：实托盘-1，数量减少，空托盘+1
+                    updateWarehouseOnBackup(modelName);
+                    
+                    // 操作完成后取消backup复选框选中状态
+                    ui->checkBox_assembly_backup->setChecked(false);
+                    qCInfo(logData) << "BACKUP操作完成，已取消backup复选框选中状态";
+                } else {
+                    qCWarning(logData) << "BACKUP触发但车型下拉框数据为空，跳过处理";
+                }
+            } else {
+                qCWarning(logData) << "BACKUP触发但未选择车型，跳过处理";
+            }
+        } else {
+            qCInfo(logData) << "BACKUP位触发但复选框未选中，跳过处理";
+        }
+    }
+    
+    // 处理正常的总装记录（排除backup位）
+    unsigned char normalAssemblyStatus = assemblyStatus & 0x07;  // 只保留0x01, 0x02, 0x04位
+    if (normalAssemblyStatus != 0x00) {
+        qCInfo(logData) << QString("总装状态字节: 0x%1 (排除backup位)").arg(normalAssemblyStatus, 2, 16, QChar('0')).toUpper();
         
         // 解析位标志
-        bool assembly1 = (assemblyStatus & 0x01) != 0;  // 总装1状态位（bit 0）
-        bool assembly2 = (assemblyStatus & 0x02) != 0;  // 总装2状态位（bit 1）
-        bool assembly3 = (assemblyStatus & 0x04) != 0;  // 总装3状态位（bit 2）
+        bool assembly1 = (normalAssemblyStatus & 0x01) != 0;  // 总装1状态位（bit 0）
+        bool assembly2 = (normalAssemblyStatus & 0x02) != 0;  // 总装2状态位（bit 1）
+        bool assembly3 = (normalAssemblyStatus & 0x04) != 0;  // 总装3状态位（bit 2）
         
         qCInfo(logData) << QString("总装位标志 - 总装1:%1, 总装2:%2, 总装3:%3")
                        .arg(assembly1 ? "触发" : "未触发")
