@@ -138,7 +138,7 @@ void MainWindow::setupConnections()
             return;
         }
         
-        if (column == 2 || column == 3 || column == 4) {  // 数量、实托盘或空托盘列
+        if (column == 3 || column == 4) {  // 实托盘或空托盘列（数量列不可编辑）
             QTableWidgetItem *codeItem = ui->tableWidget_warehouse->item(row, 0);
             QTableWidgetItem *nameItem = ui->tableWidget_warehouse->item(row, 1);
             QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(row, 2);
@@ -149,9 +149,39 @@ void MainWindow::setupConnections()
                 WarehouseArea warehouse;
                 warehouse.modelCode = codeItem->text();
                 warehouse.modelName = nameItem->text();
-                warehouse.quantity = quantityItem->text().toInt();
                 warehouse.fullTrayCount = fullTrayItem->text().toInt();
                 warehouse.emptyTrayCount = emptyTrayItem->text().toInt();
+                
+                // 如果修改的是实托盘列，根据实托盘数自动计算数量
+                if (column == 3) {
+                    // 从车型管理获取绑定的数量
+                    int quantityPerTray = 0;
+                    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+                    for (const auto &model : models) {
+                        if (model.code == warehouse.modelCode || model.name == warehouse.modelName) {
+                            quantityPerTray = model.quantity;
+                            break;
+                        }
+                    }
+                    
+                    if (quantityPerTray > 0) {
+                        // 计算数量 = 实托盘数 * 绑定的数量
+                        warehouse.quantity = warehouse.fullTrayCount * quantityPerTray;
+                        // 更新数量列的显示
+                        quantityItem->setText(QString::number(warehouse.quantity));
+                        qCInfo(logData) << QString("实托盘修改，自动计算数量 - 车型:%1, 实托盘:%2, 每托盘数量:%3, 计算后数量:%4")
+                                       .arg(warehouse.modelName).arg(warehouse.fullTrayCount)
+                                       .arg(quantityPerTray).arg(warehouse.quantity);
+                    } else {
+                        // 如果找不到绑定的数量，使用原来的数量
+                        warehouse.quantity = quantityItem->text().toInt();
+                        qCWarning(logData) << QString("未找到车型%1的绑定数量，使用原数量:%2")
+                                          .arg(warehouse.modelName).arg(warehouse.quantity);
+                    }
+                } else {
+                    // 修改的是空托盘列，数量不变
+                    warehouse.quantity = quantityItem->text().toInt();
+                }
                 
                 saveWarehouseAreaToDatabase(warehouse);
                 qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 数量:%2, 实托盘:%3, 空托盘:%4")
@@ -3003,13 +3033,9 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
     // 车型名称
     ui->tableWidget_warehouse->setItem(row, 1, new QTableWidgetItem(warehouse.modelName));
     
-    // 数量 - 根据编辑权限设置是否可编辑
+    // 数量 - 始终不可编辑，会根据实托盘数自动计算
     QTableWidgetItem *quantityItem = new QTableWidgetItem(QString::number(warehouse.quantity));
-    if (m_warehouseEditEnabled) {
-        quantityItem->setFlags(quantityItem->flags() | Qt::ItemIsEditable);
-    } else {
-        quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
-    }
+    quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
     ui->tableWidget_warehouse->setItem(row, 2, quantityItem);
     
     // 实托盘（个）- 根据编辑权限设置是否可编辑
@@ -3066,10 +3092,15 @@ void MainWindow::updateWarehouseTableRow(const WarehouseArea &warehouse)
         if (item && item->text() == warehouse.modelCode) {
             // 更新车型名称
             ui->tableWidget_warehouse->setItem(i, 1, new QTableWidgetItem(warehouse.modelName));
-            // 更新数量
+            // 更新数量（确保不可编辑）
             QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 2);
             if (quantityItem) {
                 quantityItem->setText(QString::number(warehouse.quantity));
+                quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
+            } else {
+                quantityItem = new QTableWidgetItem(QString::number(warehouse.quantity));
+                quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
+                ui->tableWidget_warehouse->setItem(i, 2, quantityItem);
             }
             // 更新实托盘数量
             QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(i, 3);
@@ -3421,16 +3452,13 @@ void MainWindow::setWarehouseTableEditable(bool editable)
 {
     m_warehouseEditEnabled = editable;
     
-    // 设置表格的可编辑列（数量、实托盘、空托盘）的编辑权限
+    // 设置表格的可编辑列（实托盘、空托盘）的编辑权限
+    // 注意：数量列不可编辑，会根据实托盘数自动计算
     for (int row = 0; row < ui->tableWidget_warehouse->rowCount(); ++row) {
-        // 数量列（列2）
+        // 数量列（列2）- 始终不可编辑
         QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(row, 2);
         if (quantityItem) {
-            if (editable) {
-                quantityItem->setFlags(quantityItem->flags() | Qt::ItemIsEditable);
-            } else {
-                quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
-            }
+            quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
         }
         
         // 实托盘列（列3）
