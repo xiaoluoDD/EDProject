@@ -82,14 +82,16 @@ private slots:
     void onConnectToServer();
     void onDisconnectFromServer();
     void onSaveTcpConfig();
+    void onSaveDatabaseConfig();  // 保存数据库配置到配置文件
+    void onTestDatabaseConnection();  // 测试数据库连接
     void onDeleteRecordsBeforeDate();
     void onEditWarehouseClicked();  // 修改数量按钮点击
     void onChangePasswordClicked();  // 修改密码按钮点击
+    void onResetPasswordClicked();  // 重置密码按钮点击
     void onTcpConnected();
     void onTcpDisconnected();
     void onTcpDataReceived(const QByteArray &data);
     void onTcpError(const QString &error);
-    void onTcpHeartbeatReceived();
     void onTcpDataParsed(unsigned char status1, unsigned int value1, unsigned int value2,
                         unsigned char status2, unsigned int value3, unsigned int value4, const QString &timestamp);
     void onNewProtocolDataParsed(const QByteArray &agtSlots, const QList<unsigned int> &agtModelCodes,
@@ -98,7 +100,6 @@ private slots:
                                  unsigned char assemblyStatus, unsigned int assembly1ModelCode, unsigned int assembly2ModelCode, unsigned int assembly3ModelCode,
                                  const QString &timestamp);
     void onConnectionStatusReceived(bool isConnected);
-    void onLastHeartbeatReceived(const QDateTime &lastHeartbeat);
     
     // 表格筛选相关槽函数
     void onTableHeaderClicked(int column);
@@ -141,6 +142,8 @@ private:
     void loadED3PositionDataFromDatabase();
     void saveTcpConfigToDatabase();
     void loadTcpConfigFromDatabase();
+    void saveDatabaseConfigToFile(const QString &hostName, int port, const QString &databaseName, const QString &userName, const QString &password);  // 保存数据库配置到配置文件
+    void loadDatabaseConfigFromFile();  // 从配置文件加载数据库配置
     void saveWarehouseAreaToDatabase(const WarehouseArea &warehouse);
     void loadWarehouseAreasFromDatabase();
     void addWarehouseTableRow(const WarehouseArea &warehouse);
@@ -238,7 +241,6 @@ private:
     
     // TCP连接状态缓存（用于快速查询，避免跨线程调用）
     bool m_tcpConnected;
-    QDateTime m_lastHeartbeat;
 };
 
 #endif // MAINWINDOW_H

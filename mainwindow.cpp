@@ -8,6 +8,12 @@
 #include <QInputDialog>
 #include <QLineEdit>
 #include <algorithm>
+#include <QSettings>
+#include <QDir>
+#include <QCoreApplication>
+#include <QSqlDatabase>
+#include <QFileInfo>
+#include <QFile>
 
 // 定义默认密码常量（底层不可修改密码）
 const QString MainWindow::DEFAULT_WAREHOUSE_PASSWORD = "666888";
@@ -34,6 +40,9 @@ MainWindow::MainWindow(QWidget *parent)
     setupTable();
     setupTableFilter();
     updateStatus();
+    
+    // 从配置文件加载数据库配置
+    loadDatabaseConfigFromFile();
     
     // 初始化数据库
     initializeDatabase();
@@ -199,20 +208,21 @@ void MainWindow::setupConnections()
     connect(ui->pushButton_connect, &QPushButton::clicked, this, &MainWindow::onConnectToServer);
     connect(ui->pushButton_disconnect, &QPushButton::clicked, this, &MainWindow::onDisconnectFromServer);
     connect(ui->pushButton_save_tcp_config, &QPushButton::clicked, this, &MainWindow::onSaveTcpConfig);
+    connect(ui->pushButton_save_database_config, &QPushButton::clicked, this, &MainWindow::onSaveDatabaseConfig);
+    connect(ui->pushButton_test_database_connection, &QPushButton::clicked, this, &MainWindow::onTestDatabaseConnection);
     connect(ui->pushButton_delete_records, &QPushButton::clicked, this, &MainWindow::onDeleteRecordsBeforeDate);
     connect(ui->pushButton_edit_warehouse, &QPushButton::clicked, this, &MainWindow::onEditWarehouseClicked);
     connect(ui->pushButton_change_password, &QPushButton::clicked, this, &MainWindow::onChangePasswordClicked);
+    connect(ui->pushButton_reset_password, &QPushButton::clicked, this, &MainWindow::onResetPasswordClicked);
     
     // TCP工作线程信号连接
     connect(m_tcpWorkerThread, &TcpWorkerThread::connected, this, &MainWindow::onTcpConnected);
     connect(m_tcpWorkerThread, &TcpWorkerThread::disconnected, this, &MainWindow::onTcpDisconnected);
     connect(m_tcpWorkerThread, &TcpWorkerThread::dataReceived, this, &MainWindow::onTcpDataReceived);
     connect(m_tcpWorkerThread, &TcpWorkerThread::errorOccurred, this, &MainWindow::onTcpError);
-    connect(m_tcpWorkerThread, &TcpWorkerThread::heartbeatReceived, this, &MainWindow::onTcpHeartbeatReceived);
     connect(m_tcpWorkerThread, &TcpWorkerThread::dataParsed, this, &MainWindow::onTcpDataParsed);
     connect(m_tcpWorkerThread, &TcpWorkerThread::newProtocolDataParsed, this, &MainWindow::onNewProtocolDataParsed);
     connect(m_tcpWorkerThread, &TcpWorkerThread::connectionStatusReceived, this, &MainWindow::onConnectionStatusReceived);
-    connect(m_tcpWorkerThread, &TcpWorkerThread::lastHeartbeatReceived, this, &MainWindow::onLastHeartbeatReceived);
     
     // 启动TCP工作线程
     m_tcpWorkerThread->start();
@@ -1550,6 +1560,81 @@ void MainWindow::onSaveTcpConfig()
     }
 }
 
+void MainWindow::onSaveDatabaseConfig()
+{
+    qCInfo(logData) << "保存数据库配置";
+    
+    // 获取UI中的配置值
+    QString hostName = ui->lineEdit_db_host->text().trimmed();
+    int port = ui->spinBox_db_port->value();
+    QString databaseName = ui->lineEdit_db_name->text().trimmed();
+    QString userName = ui->lineEdit_db_user->text().trimmed();
+    QString password = ui->lineEdit_db_password->text();
+    
+    // 验证配置
+    if (hostName.isEmpty()) {
+        QMessageBox::warning(this, "警告", "数据库主机地址不能为空！");
+        return;
+    }
+    if (databaseName.isEmpty()) {
+        QMessageBox::warning(this, "警告", "数据库名称不能为空！");
+        return;
+    }
+    if (userName.isEmpty()) {
+        QMessageBox::warning(this, "警告", "数据库用户名不能为空！");
+        return;
+    }
+    
+    // 保存到配置文件
+    saveDatabaseConfigToFile(hostName, port, databaseName, userName, password);
+    
+    QMessageBox::information(this, "成功", "数据库配置已保存到配置文件！\n请重启程序使配置生效。");
+    qCInfo(logData) << QString("数据库配置已保存 - 主机:%1, 端口:%2, 数据库:%3, 用户:%4")
+                    .arg(hostName).arg(port).arg(databaseName).arg(userName);
+}
+
+void MainWindow::onTestDatabaseConnection()
+{
+    qCInfo(logData) << "测试数据库连接";
+    
+    // 获取UI中的配置值
+    QString hostName = ui->lineEdit_db_host->text().trimmed();
+    int port = ui->spinBox_db_port->value();
+    QString databaseName = ui->lineEdit_db_name->text().trimmed();
+    QString userName = ui->lineEdit_db_user->text().trimmed();
+    QString password = ui->lineEdit_db_password->text();
+    
+    // 验证配置
+    if (hostName.isEmpty() || databaseName.isEmpty() || userName.isEmpty()) {
+        QMessageBox::warning(this, "警告", "请填写完整的数据库配置信息！");
+        return;
+    }
+    
+    // 创建临时数据库连接进行测试
+    QSqlDatabase testDb = QSqlDatabase::addDatabase("QMYSQL", "TestConnection");
+    testDb.setHostName(hostName);
+    testDb.setPort(port);
+    testDb.setDatabaseName(databaseName);
+    testDb.setUserName(userName);
+    testDb.setPassword(password);
+    testDb.setConnectOptions("CLIENT_SSL=0");
+    
+    // 尝试连接
+    if (testDb.open()) {
+        QMessageBox::information(this, "成功", QString("数据库连接测试成功！\n\n主机: %1\n端口: %2\n数据库: %3\n用户: %4")
+                                .arg(hostName).arg(port).arg(databaseName).arg(userName));
+        testDb.close();
+        qCInfo(logData) << "数据库连接测试成功";
+    } else {
+        QString errorMsg = testDb.lastError().text();
+        QMessageBox::critical(this, "失败", QString("数据库连接测试失败！\n\n错误信息: %1").arg(errorMsg));
+        qCWarning(logData) << "数据库连接测试失败:" << errorMsg;
+    }
+    
+    // 移除测试连接
+    QSqlDatabase::removeDatabase("TestConnection");
+}
+
 void MainWindow::onDeleteRecordsBeforeDate()
 {
     qCInfo(logData) << "用户请求删除历史记录";
@@ -1668,22 +1753,9 @@ void MainWindow::onTcpError(const QString &error)
     ui->pushButton_disconnect->setEnabled(false);
 }
 
-void MainWindow::onTcpHeartbeatReceived()
-{
-    qCDebug(logData) << "收到心跳包";
-    m_lastHeartbeat = QDateTime::currentDateTime();
-    updateConnectionStatus();
-}
-
 void MainWindow::onConnectionStatusReceived(bool isConnected)
 {
     m_tcpConnected = isConnected;
-    updateConnectionStatus();
-}
-
-void MainWindow::onLastHeartbeatReceived(const QDateTime &lastHeartbeat)
-{
-    m_lastHeartbeat = lastHeartbeat;
     updateConnectionStatus();
 }
 
@@ -1706,16 +1778,15 @@ void MainWindow::updateConnectionStatus()
         if (m_tcpConnected) {
             ui->label_connection_status->setText("连接状态: 已连接");
             ui->label_connection_status->setStyleSheet("color: green; font-weight: bold;");
-            
-            if (m_lastHeartbeat.isValid()) {
-                ui->label_last_heartbeat->setText(QString("最后心跳: %1")
-                                                .arg(m_lastHeartbeat.toString("hh:mm:ss")));
-            }
         } else {
             ui->label_connection_status->setText("连接状态: 未连接");
             ui->label_connection_status->setStyleSheet("color: red; font-weight: bold;");
-            ui->label_last_heartbeat->setText("最后心跳: 无");
         }
+    }
+    
+    // 心跳机制已移除，显示为"无"
+    if (ui->label_last_heartbeat) {
+        ui->label_last_heartbeat->setText("最后心跳: 无");
     }
 }
 
@@ -2416,6 +2487,98 @@ void MainWindow::loadTcpConfigFromDatabase()
     }
     
     qCInfo(logData) << "TCP配置加载完成";
+}
+
+void MainWindow::saveDatabaseConfigToFile(const QString &hostName, int port, const QString &databaseName, const QString &userName, const QString &password)
+{
+    // 获取exe同级目录路径
+    QString exePath = QCoreApplication::applicationFilePath();
+    QDir exeDir = QFileInfo(exePath).absoluteDir();
+    QString configPath = exeDir.absoluteFilePath("config.ini");
+    
+    qCInfo(logData) << QString("保存数据库配置到文件: %1").arg(configPath);
+    
+    // 使用QSettings保存配置
+    QSettings settings(configPath, QSettings::IniFormat);
+    settings.beginGroup("Database");
+    settings.setValue("hostName", hostName);
+    settings.setValue("port", port);
+    settings.setValue("databaseName", databaseName);
+    settings.setValue("userName", userName);
+    settings.setValue("password", password);  // 注意：密码以明文保存，实际项目中应该加密
+    settings.endGroup();
+    
+    settings.sync();
+    
+    if (settings.status() == QSettings::NoError) {
+        qCInfo(logData) << "数据库配置已成功保存到配置文件";
+    } else {
+        qCWarning(logData) << "数据库配置保存失败";
+    }
+}
+
+void MainWindow::loadDatabaseConfigFromFile()
+{
+    // 获取exe同级目录路径
+    QString exePath = QCoreApplication::applicationFilePath();
+    QDir exeDir = QFileInfo(exePath).absoluteDir();
+    QString configPath = exeDir.absoluteFilePath("config.ini");
+    
+    qCInfo(logData) << QString("从配置文件加载数据库配置: %1").arg(configPath);
+    
+    // 检查配置文件是否存在
+    if (!QFile::exists(configPath)) {
+        qCInfo(logData) << "配置文件不存在，使用默认数据库配置并创建配置文件";
+        // 使用默认配置填充UI
+        DatabaseConfig defaultConfig;
+        ui->lineEdit_db_host->setText(defaultConfig.hostName);
+        ui->spinBox_db_port->setValue(defaultConfig.port);
+        ui->lineEdit_db_name->setText(defaultConfig.databaseName);
+        ui->lineEdit_db_user->setText(defaultConfig.userName);
+        ui->lineEdit_db_password->setText(defaultConfig.password);
+        
+        // 自动创建配置文件（使用默认配置）
+        saveDatabaseConfigToFile(
+            defaultConfig.hostName,
+            defaultConfig.port,
+            defaultConfig.databaseName,
+            defaultConfig.userName,
+            defaultConfig.password
+        );
+        qCInfo(logData) << "已自动创建配置文件，使用默认配置";
+        return;
+    }
+    
+    // 使用QSettings读取配置
+    QSettings settings(configPath, QSettings::IniFormat);
+    settings.beginGroup("Database");
+    
+    QString hostName = settings.value("hostName", "localhost").toString();
+    int port = settings.value("port", 3306).toInt();
+    QString databaseName = settings.value("databaseName", "edproject").toString();
+    QString userName = settings.value("userName", "edproject_user1").toString();
+    QString password = settings.value("password", "123456").toString();
+    
+    settings.endGroup();
+    
+    // 更新UI
+    ui->lineEdit_db_host->setText(hostName);
+    ui->spinBox_db_port->setValue(port);
+    ui->lineEdit_db_name->setText(databaseName);
+    ui->lineEdit_db_user->setText(userName);
+    ui->lineEdit_db_password->setText(password);
+    
+    // 更新Database类的配置
+    DatabaseConfig config;
+    config.hostName = hostName;
+    config.port = port;
+    config.databaseName = databaseName;
+    config.userName = userName;
+    config.password = password;
+    m_database->setConfig(config);
+    
+    qCInfo(logData) << QString("数据库配置已加载 - 主机:%1, 端口:%2, 数据库:%3, 用户:%4")
+                    .arg(hostName).arg(port).arg(databaseName).arg(userName);
 }
 
 // 处理ED2位置双击
@@ -3632,6 +3795,92 @@ void MainWindow::onChangePasswordClicked()
         ui->lineEdit_confirm_password->clear();
         
         QMessageBox::information(this, "成功", "密码修改成功！");
+    } else {
+        qCWarning(logData) << "密码保存失败";
+        QMessageBox::critical(this, "错误", "密码保存失败，请查看日志！");
+    }
+}
+
+void MainWindow::onResetPasswordClicked()
+{
+    qCInfo(logData) << "用户点击重置密码按钮";
+    
+    // 弹出对话框，要求输入默认密码666888
+    bool ok;
+    QString defaultPassword = QInputDialog::getText(
+        this,
+        "重置密码",
+        QString("请输入默认密码（%1）以重置密码：").arg(DEFAULT_WAREHOUSE_PASSWORD),
+        QLineEdit::Password,
+        "",
+        &ok
+    );
+    
+    if (!ok) {
+        qCInfo(logData) << "用户取消了重置密码操作";
+        return;
+    }
+    
+    // 验证默认密码
+    if (defaultPassword != DEFAULT_WAREHOUSE_PASSWORD) {
+        QMessageBox::warning(this, "错误", "默认密码错误，无法重置密码！");
+        qCWarning(logData) << "重置密码失败：默认密码错误";
+        return;
+    }
+    
+    // 验证通过，弹出对话框设置新密码
+    QString newPassword = QInputDialog::getText(
+        this,
+        "设置新密码",
+        "请输入新密码：",
+        QLineEdit::Password,
+        "",
+        &ok
+    );
+    
+    if (!ok) {
+        qCInfo(logData) << "用户取消了设置新密码操作";
+        return;
+    }
+    
+    // 验证新密码
+    if (newPassword.isEmpty()) {
+        QMessageBox::warning(this, "错误", "新密码不能为空！");
+        return;
+    }
+    
+    // 确认新密码
+    QString confirmPassword = QInputDialog::getText(
+        this,
+        "确认新密码",
+        "请再次输入新密码以确认：",
+        QLineEdit::Password,
+        "",
+        &ok
+    );
+    
+    if (!ok) {
+        qCInfo(logData) << "用户取消了确认新密码操作";
+        return;
+    }
+    
+    // 验证确认密码
+    if (newPassword != confirmPassword) {
+        QMessageBox::warning(this, "错误", "两次输入的密码不一致，重置失败！");
+        return;
+    }
+    
+    // 保存新密码到数据库
+    if (m_database->saveSystemConfig("warehouse_password", newPassword)) {
+        m_warehousePassword = newPassword;  // 更新内存中的密码
+        qCInfo(logData) << "密码重置成功";
+        
+        // 清空UI中的密码输入框
+        ui->lineEdit_old_password->clear();
+        ui->lineEdit_new_password->clear();
+        ui->lineEdit_confirm_password->clear();
+        
+        QMessageBox::information(this, "成功", "密码重置成功！\n新密码已生效，请妥善保管。");
     } else {
         qCWarning(logData) << "密码保存失败";
         QMessageBox::critical(this, "错误", "密码保存失败，请查看日志！");

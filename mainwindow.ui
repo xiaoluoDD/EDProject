@@ -806,6 +806,151 @@
          </widget>
         </item>
         <item>
+         <widget class="QGroupBox" name="groupBox_database_settings">
+          <property name="title">
+           <string>数据库设置</string>
+          </property>
+          <layout class="QVBoxLayout" name="verticalLayout_database">
+           <item>
+            <layout class="QGridLayout" name="gridLayout_database">
+             <item row="0" column="0">
+              <widget class="QLabel" name="label_db_host">
+               <property name="text">
+                <string>主机地址:</string>
+               </property>
+              </widget>
+             </item>
+             <item row="0" column="1">
+              <widget class="QLineEdit" name="lineEdit_db_host">
+               <property name="text">
+                <string>localhost</string>
+               </property>
+               <property name="placeholderText">
+                <string>localhost 或 IP地址</string>
+               </property>
+              </widget>
+             </item>
+             <item row="0" column="2">
+              <widget class="QLabel" name="label_db_port">
+               <property name="text">
+                <string>端口:</string>
+               </property>
+              </widget>
+             </item>
+             <item row="0" column="3">
+              <widget class="QSpinBox" name="spinBox_db_port">
+               <property name="minimum">
+                <number>1</number>
+               </property>
+               <property name="maximum">
+                <number>65535</number>
+               </property>
+               <property name="value">
+                <number>3306</number>
+               </property>
+              </widget>
+             </item>
+             <item row="1" column="0">
+              <widget class="QLabel" name="label_db_name">
+               <property name="text">
+                <string>数据库名:</string>
+               </property>
+              </widget>
+             </item>
+             <item row="1" column="1" colspan="3">
+              <widget class="QLineEdit" name="lineEdit_db_name">
+               <property name="text">
+                <string>edproject</string>
+               </property>
+               <property name="placeholderText">
+                <string>输入数据库名称</string>
+               </property>
+              </widget>
+             </item>
+             <item row="2" column="0">
+              <widget class="QLabel" name="label_db_user">
+               <property name="text">
+                <string>用户名:</string>
+               </property>
+              </widget>
+             </item>
+             <item row="2" column="1" colspan="3">
+              <widget class="QLineEdit" name="lineEdit_db_user">
+               <property name="text">
+                <string>edproject_user1</string>
+               </property>
+               <property name="placeholderText">
+                <string>输入数据库用户名</string>
+               </property>
+              </widget>
+             </item>
+             <item row="3" column="0">
+              <widget class="QLabel" name="label_db_password">
+               <property name="text">
+                <string>密码:</string>
+               </property>
+              </widget>
+             </item>
+             <item row="3" column="1" colspan="3">
+              <widget class="QLineEdit" name="lineEdit_db_password">
+               <property name="echoMode">
+                <enum>QLineEdit::EchoMode::Password</enum>
+               </property>
+               <property name="placeholderText">
+                <string>输入数据库密码</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <layout class="QHBoxLayout" name="horizontalLayout_database_save">
+             <item>
+              <spacer name="horizontalSpacer_database_save">
+               <property name="orientation">
+                <enum>Qt::Orientation::Horizontal</enum>
+               </property>
+               <property name="sizeHint" stdset="0">
+                <size>
+                 <width>40</width>
+                 <height>20</height>
+                </size>
+               </property>
+              </spacer>
+             </item>
+             <item>
+              <widget class="QPushButton" name="pushButton_save_database_config">
+               <property name="text">
+                <string>保存数据库配置</string>
+               </property>
+              </widget>
+             </item>
+             <item>
+              <widget class="QPushButton" name="pushButton_test_database_connection">
+               <property name="text">
+                <string>测试连接</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </item>
+           <item>
+            <widget class="QLabel" name="label_database_hint">
+             <property name="styleSheet">
+              <string>QLabel { color: #666; font-size: 10px; }</string>
+             </property>
+             <property name="text">
+              <string>提示: 配置将保存到程序目录下的config.ini文件中，修改配置后需要重启程序才能生效</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
+             </property>
+            </widget>
+           </item>
+          </layout>
+         </widget>
+        </item>
+        <item>
          <widget class="QGroupBox" name="groupBox_delete_records">
           <property name="title">
            <string>删除历史记录</string>
@@ -929,6 +1074,13 @@
                </property>
               </widget>
              </item>
+             <item>
+              <widget class="QPushButton" name="pushButton_reset_password">
+               <property name="text">
+                <string>重置密码</string>
+               </property>
+              </widget>
+             </item>
             </layout>
            </item>
            <item>
@@ -937,7 +1089,10 @@
               <string>QLabel { color: #666; font-size: 10px; }</string>
              </property>
              <property name="text">
-              <string>提示: 默认密码为666888，修改后请妥善保管新密码</string>
+              <string>提示: 默认密码为666888，修改后请妥善保管新密码。如果忘记密码，可以使用默认密码666888重置密码</string>
+             </property>
+             <property name="wordWrap">
+              <bool>true</bool>
              </property>
             </widget>
            </item>

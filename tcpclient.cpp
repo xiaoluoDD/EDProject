@@ -7,7 +7,6 @@
 TcpClient::TcpClient(QObject *parent)
     : QObject(parent)
     , m_socket(new QTcpSocket(this))
-    , m_heartbeatTimer(new QTimer(this))
     , m_serverPort(0)
     , m_isConnected(false)
 {
@@ -19,9 +18,6 @@ TcpClient::TcpClient(QObject *parent)
     connect(m_socket, &QTcpSocket::readyRead, this, &TcpClient::onDataReceived);
     connect(m_socket, QOverload<QAbstractSocket::SocketError>::of(&QAbstractSocket::errorOccurred),
             this, &TcpClient::onError);
-    
-    // 设置心跳定时器
-    setupHeartbeatTimer();
     
     qCInfo(logData) << "TcpClient初始化完成";
 }
@@ -66,7 +62,6 @@ void TcpClient::disconnectFromServer()
     qCInfo(logData) << "断开与服务器的连接";
     
     if (m_isConnected) {
-        m_heartbeatTimer->stop();
         m_socket->disconnectFromHost();
         if (m_socket->state() != QAbstractSocket::UnconnectedState) {
             m_socket->waitForDisconnected(3000);
@@ -113,19 +108,10 @@ quint16 TcpClient::getServerPort() const
     return m_serverPort;
 }
 
-QDateTime TcpClient::getLastHeartbeat() const
-{
-    return m_lastHeartbeat;
-}
-
 void TcpClient::onConnected()
 {
     qCInfo(logData) << "TCP连接已建立";
     m_isConnected = true;
-    m_lastHeartbeat = QDateTime::currentDateTime();
-    
-    // 启动心跳定时器
-    m_heartbeatTimer->start();
     
     emit connected();
 }
@@ -135,9 +121,6 @@ void TcpClient::onDisconnected()
     qCInfo(logData) << "TCP连接已断开";
     m_isConnected = false;
     
-    // 停止心跳定时器
-    m_heartbeatTimer->stop();
-    
     emit disconnected();
 }
 
@@ -146,32 +129,24 @@ void TcpClient::onDataReceived()
     QByteArray data = m_socket->readAll();
     qCInfo(logData) << QString("接收到数据，大小: %1 字节").arg(data.size());
     
-    // 检查是否是心跳包
-    QString message = QString::fromUtf8(data);
-    if (message.trimmed() == "HEARTBEAT") {
-        m_lastHeartbeat = QDateTime::currentDateTime();
-        emit heartbeatReceived();
-        qCDebug(logData) << "收到心跳包";
-    } else {
-        // 检查是否是十六进制字符串格式
-        QString hexString = QString::fromUtf8(data).trimmed();
-        QRegularExpression hexPattern("^[0-9A-Fa-f\\s]+$");
-        if (hexPattern.match(hexString).hasMatch()) {
-            // 是十六进制字符串，转换为二进制数据
-            hexString.remove(QRegularExpression("\\s+")); // 移除所有空格
-            if (hexString.length() % 2 == 0) {
-                QByteArray binaryData = QByteArray::fromHex(hexString.toUtf8());
-                qCInfo(logData) << QString("转换十六进制字符串为二进制数据，长度: %1 字节").arg(binaryData.size());
-                processHexData(binaryData);
-                emit dataReceived(binaryData);
-            } else {
-                qCWarning(logData) << "十六进制字符串长度不是偶数，无法转换";
-            }
+    // 检查是否是十六进制字符串格式
+    QString hexString = QString::fromUtf8(data).trimmed();
+    QRegularExpression hexPattern("^[0-9A-Fa-f\\s]+$");
+    if (hexPattern.match(hexString).hasMatch()) {
+        // 是十六进制字符串，转换为二进制数据
+        hexString.remove(QRegularExpression("\\s+")); // 移除所有空格
+        if (hexString.length() % 2 == 0) {
+            QByteArray binaryData = QByteArray::fromHex(hexString.toUtf8());
+            qCInfo(logData) << QString("转换十六进制字符串为二进制数据，长度: %1 字节").arg(binaryData.size());
+            processHexData(binaryData);
+            emit dataReceived(binaryData);
         } else {
-            // 处理二进制数据
-            processHexData(data);
-            emit dataReceived(data);
+            qCWarning(logData) << "十六进制字符串长度不是偶数，无法转换";
         }
+    } else {
+        // 处理二进制数据
+        processHexData(data);
+        emit dataReceived(data);
     }
 }
 
@@ -201,21 +176,6 @@ void TcpClient::onError(QAbstractSocket::SocketError error)
     
     qCWarning(logData) << QString("TCP错误: %1").arg(errorString);
     emit errorOccurred(errorString);
-}
-
-void TcpClient::sendHeartbeat()
-{
-    if (m_isConnected) {
-        sendString("HEARTBEAT");
-        qCDebug(logData) << "发送心跳包";
-    }
-}
-
-void TcpClient::setupHeartbeatTimer()
-{
-    // 每30秒发送一次心跳
-    m_heartbeatTimer->setInterval(30000);
-    connect(m_heartbeatTimer, &QTimer::timeout, this, &TcpClient::sendHeartbeat);
 }
 
 void TcpClient::logMessage(const QString &message)
