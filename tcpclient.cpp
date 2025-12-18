@@ -227,9 +227,9 @@ void TcpClient::processHexData(const QByteArray &data)
 {
     qDebug() << "接收到数据，长度:" << data.size() << "字节";
     
-    // 检查数据长度是否为70字节
-    if (data.size() != 70) {
-        QString errorMsg = QString("接收数据长度不正确: %1 字节，期望: 70 字节").arg(data.size());
+    // 检查数据长度是否为78字节
+    if (data.size() != 78) {
+        QString errorMsg = QString("接收数据长度不正确: %1 字节，期望: 78 字节").arg(data.size());
         appendToLog(errorMsg, true);
         qWarning() << errorMsg;
         return;
@@ -249,9 +249,9 @@ void TcpClient::processHexData(const QByteArray &data)
     
     qDebug() << "数据格式验证通过，开始解析新协议数据";
     
-    // 检查数据长度是否为70字节（总长度固定为70字节）
-    if (data.size() != 70) {
-        QString errorMsg = QString("接收数据长度不正确: %1 字节，期望: 70 字节").arg(data.size());
+    // 检查数据长度是否为78字节（总长度固定为78字节）
+    if (data.size() != 78) {
+        QString errorMsg = QString("接收数据长度不正确: %1 字节，期望: 78 字节").arg(data.size());
         appendToLog(errorMsg, true);
         qWarning() << errorMsg;
         return;
