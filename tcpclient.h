@@ -17,8 +17,10 @@ public:
 
     // 连接和断开
     bool connectToServer(const QString &ipAddress, quint16 port);
-    void disconnectFromServer();
     bool isConnected() const;
+
+public slots:
+    void disconnectFromServer();
 
     // 发送数据
     bool sendData(const QByteArray &data);

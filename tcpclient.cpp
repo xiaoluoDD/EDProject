@@ -83,6 +83,7 @@ bool TcpClient::sendData(const QByteArray &data)
     
     qint64 bytesWritten = m_socket->write(data);
     if (bytesWritten == data.size()) {
+        m_socket->flush();  // 立即刷新缓冲区，确保数据发送
         qCInfo(logData) << QString("成功发送数据，大小: %1 字节").arg(data.size());
         return true;
     } else {
@@ -311,8 +312,16 @@ void TcpClient::processHexData(const QByteArray &data)
     QByteArray ack;
     ack.append(static_cast<char>(0xE0));
     ack.append(static_cast<char>(0x00));
-    m_socket->write(ack);
-    appendToLog("已发送应答: E0 00", false);
+    
+    // 确保数据立即发送，不等待缓冲区
+    qint64 bytesWritten = m_socket->write(ack);
+    if (bytesWritten == ack.size()) {
+        m_socket->flush();  // 立即刷新缓冲区，确保数据发送到服务器
+        appendToLog("已发送应答: E0 00", false);
+    } else {
+        qCWarning(logData) << QString("应答发送失败，期望: %1 字节，实际: %2 字节").arg(ack.size()).arg(bytesWritten);
+        appendToLog(QString("应答发送失败: %1").arg(m_socket->errorString()), true);
+    }
 }
 
 void TcpClient::appendToLog(const QString &message, bool isError)
