@@ -81,7 +81,10 @@ private slots:
     void onModelsCleared();
     void onConnectToServer();
     void onDisconnectFromServer();
+    void onConnectToServerConnection();  // 连接服务端
+    void onDisconnectFromServerConnection();  // 断开服务端
     void onSaveTcpConfig();
+    void onSaveServerConfig();  // 保存服务端配置
     void onSaveDatabaseConfig();  // 保存数据库配置到配置文件
     void onTestDatabaseConnection();  // 测试数据库连接
     void onDeleteRecordsBeforeDate();
@@ -100,6 +103,13 @@ private slots:
                                  unsigned char assemblyStatus, unsigned int assembly1ModelCode, unsigned int assembly2ModelCode, unsigned int assembly3ModelCode,
                                  const QString &timestamp);
     void onConnectionStatusReceived(bool isConnected);
+    
+    // 服务端TCP连接相关槽函数
+    void onServerTcpConnected();
+    void onServerTcpDisconnected();
+    void onServerTcpDataReceived(const QByteArray &data);
+    void onServerTcpError(const QString &error);
+    void onServerConnectionStatusReceived(bool isConnected);
     
     // 表格筛选相关槽函数
     void onTableHeaderClicked(int column);
@@ -127,8 +137,10 @@ private:
     void removeModelTableRow(const QString &code);
     void updateModelTableRow(const ModelManager::ModelInfo &model);
     void updateConnectionStatus();
+    void updateServerConnectionStatus();
     void appendToCommunicationLog(const QString &message);
     void sendRecordToServer(const DataModel::TrayRecord &record);
+    void sendAgtSlotRecordToServer(const AgtSlotRecord &record, int slotNumber);  // 发送AGT滑槽记录到服务端
     
     // 数据库相关方法
     void initializeDatabase();
@@ -142,6 +154,8 @@ private:
     void loadED3PositionDataFromDatabase();
     void saveTcpConfigToDatabase();
     void loadTcpConfigFromDatabase();
+    void saveServerConfigToDatabase();
+    void loadServerConfigFromDatabase();
     void saveDatabaseConfigToFile(const QString &hostName, int port, const QString &databaseName, const QString &userName, const QString &password);  // 保存数据库配置到配置文件
     void loadDatabaseConfigFromFile();  // 从配置文件加载数据库配置
     void saveWarehouseAreaToDatabase(const WarehouseArea &warehouse);
@@ -197,7 +211,8 @@ private:
     ModelManager *m_modelManager;
     
     // TCP客户端
-    TcpWorkerThread *m_tcpWorkerThread;  // TCP工作线程
+    TcpWorkerThread *m_tcpWorkerThread;  // TCP工作线程（PLC连接）
+    TcpWorkerThread *m_serverTcpWorkerThread;  // 服务端TCP工作线程
     
     // 数据库
     Database *m_database;
@@ -240,7 +255,8 @@ private:
     bool validateWarehousePassword(const QString &password);  // 验证密码（接受默认密码或用户设置的密码）
     
     // TCP连接状态缓存（用于快速查询，避免跨线程调用）
-    bool m_tcpConnected;
+    bool m_tcpConnected;  // PLC连接状态
+    bool m_serverTcpConnected;  // 服务端连接状态
 };
 
 #endif // MAINWINDOW_H

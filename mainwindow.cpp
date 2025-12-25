@@ -14,6 +14,8 @@
 #include <QSqlDatabase>
 #include <QFileInfo>
 #include <QFile>
+#include <QJsonObject>
+#include <QJsonDocument>
 
 // 定义默认密码常量（底层不可修改密码）
 const QString MainWindow::DEFAULT_WAREHOUSE_PASSWORD = "666888";
@@ -25,12 +27,14 @@ MainWindow::MainWindow(QWidget *parent)
     , m_dataModelED3(new DataModel(this))
     , m_modelManager(new ModelManager(this))
     , m_tcpWorkerThread(new TcpWorkerThread(this))
+    , m_serverTcpWorkerThread(new TcpWorkerThread(this))
     , m_database(new Database(this))
     , m_totalRecords(0)
     , m_totalRecordsED3(0)
     , m_isLoadingData(false)
     , m_warehouseEditEnabled(false)
     , m_tcpConnected(false)
+    , m_serverTcpConnected(false)
 {
     qCInfo(logUI) << "MainWindow构造函数开始";
     
@@ -93,14 +97,21 @@ void MainWindow::setupUI()
     // 设置状态栏
     statusBar()->showMessage("就绪");
 
-    // 添加TCP连接状态标签到状态栏
-    QLabel *tcpStatusLabel = new QLabel("TCP连接: 未连接");
+    // 添加PLC TCP连接状态标签到状态栏
+    QLabel *tcpStatusLabel = new QLabel("PLC连接: 未连接");
     tcpStatusLabel->setObjectName("tcpStatusLabel");
     tcpStatusLabel->setStyleSheet("QLabel { color: red; font-weight: bold; padding: 2px 8px; }");
     statusBar()->addPermanentWidget(tcpStatusLabel);
     
+    // 添加服务端TCP连接状态标签到状态栏
+    QLabel *serverTcpStatusLabel = new QLabel("服务端连接: 未连接");
+    serverTcpStatusLabel->setObjectName("serverTcpStatusLabel");
+    serverTcpStatusLabel->setStyleSheet("QLabel { color: red; font-weight: bold; padding: 2px 8px; }");
+    statusBar()->addPermanentWidget(serverTcpStatusLabel);
+    
     // 初始化连接状态
     updateConnectionStatus();
+    updateServerConnectionStatus();
 }
 
 void MainWindow::setupConnections()
@@ -207,7 +218,10 @@ void MainWindow::setupConnections()
     // TCP通讯连接
     connect(ui->pushButton_connect, &QPushButton::clicked, this, &MainWindow::onConnectToServer);
     connect(ui->pushButton_disconnect, &QPushButton::clicked, this, &MainWindow::onDisconnectFromServer);
+    connect(ui->pushButton_connect_server, &QPushButton::clicked, this, &MainWindow::onConnectToServerConnection);
+    connect(ui->pushButton_disconnect_server, &QPushButton::clicked, this, &MainWindow::onDisconnectFromServerConnection);
     connect(ui->pushButton_save_tcp_config, &QPushButton::clicked, this, &MainWindow::onSaveTcpConfig);
+    connect(ui->pushButton_save_server_config, &QPushButton::clicked, this, &MainWindow::onSaveServerConfig);
     connect(ui->pushButton_save_database_config, &QPushButton::clicked, this, &MainWindow::onSaveDatabaseConfig);
     connect(ui->pushButton_test_database_connection, &QPushButton::clicked, this, &MainWindow::onTestDatabaseConnection);
     connect(ui->pushButton_delete_records, &QPushButton::clicked, this, &MainWindow::onDeleteRecordsBeforeDate);
@@ -215,7 +229,7 @@ void MainWindow::setupConnections()
     connect(ui->pushButton_change_password, &QPushButton::clicked, this, &MainWindow::onChangePasswordClicked);
     connect(ui->pushButton_reset_password, &QPushButton::clicked, this, &MainWindow::onResetPasswordClicked);
     
-    // TCP工作线程信号连接
+    // TCP工作线程信号连接（PLC连接）
     connect(m_tcpWorkerThread, &TcpWorkerThread::connected, this, &MainWindow::onTcpConnected);
     connect(m_tcpWorkerThread, &TcpWorkerThread::disconnected, this, &MainWindow::onTcpDisconnected);
     connect(m_tcpWorkerThread, &TcpWorkerThread::dataReceived, this, &MainWindow::onTcpDataReceived);
@@ -224,9 +238,20 @@ void MainWindow::setupConnections()
     connect(m_tcpWorkerThread, &TcpWorkerThread::newProtocolDataParsed, this, &MainWindow::onNewProtocolDataParsed);
     connect(m_tcpWorkerThread, &TcpWorkerThread::connectionStatusReceived, this, &MainWindow::onConnectionStatusReceived);
     
+    // 服务端TCP工作线程信号连接
+    connect(m_serverTcpWorkerThread, &TcpWorkerThread::connected, this, &MainWindow::onServerTcpConnected);
+    connect(m_serverTcpWorkerThread, &TcpWorkerThread::disconnected, this, &MainWindow::onServerTcpDisconnected);
+    connect(m_serverTcpWorkerThread, &TcpWorkerThread::dataReceived, this, &MainWindow::onServerTcpDataReceived);
+    connect(m_serverTcpWorkerThread, &TcpWorkerThread::errorOccurred, this, &MainWindow::onServerTcpError);
+    connect(m_serverTcpWorkerThread, &TcpWorkerThread::connectionStatusReceived, this, &MainWindow::onServerConnectionStatusReceived);
+    
     // 启动TCP工作线程
     m_tcpWorkerThread->start();
-    qCInfo(logData) << "TCP工作线程已启动";
+    qCInfo(logData) << "PLC TCP工作线程已启动";
+    
+    // 启动服务端TCP工作线程
+    m_serverTcpWorkerThread->start();
+    qCInfo(logData) << "服务端TCP工作线程已启动";
     
     // 库区管理标签页切换事件
     connect(ui->tabWidget, &QTabWidget::currentChanged, this, &MainWindow::onTabChanged);
@@ -1523,8 +1548,37 @@ void MainWindow::onConnectToServer()
 
 void MainWindow::onDisconnectFromServer()
 {
-    qCInfo(logData) << "用户请求断开连接";
+    qCInfo(logData) << "用户请求断开PLC连接";
     m_tcpWorkerThread->disconnectFromServer();
+}
+
+// 服务端TCP通讯相关方法
+void MainWindow::onConnectToServerConnection()
+{
+    QString ipAddress = ui->lineEdit_server_ip_address->text().trimmed();
+    int port = ui->spinBox_server_port_number->value();
+    
+    qCInfo(logData) << QString("尝试连接到服务端: %1:%2").arg(ipAddress).arg(port);
+    
+    if (ipAddress.isEmpty()) {
+        QMessageBox::warning(this, "警告", "请输入服务器IP地址！");
+        ui->lineEdit_server_ip_address->setFocus();
+        return;
+    }
+    
+    // 禁用连接按钮，启用断开按钮
+    ui->pushButton_connect_server->setEnabled(false);
+    ui->pushButton_disconnect_server->setEnabled(true);
+    
+    // 尝试连接
+    m_serverTcpWorkerThread->connectToServer(ipAddress, port);
+    qCInfo(logData) << QString("正在连接到服务端 %1:%2...").arg(ipAddress).arg(port);
+}
+
+void MainWindow::onDisconnectFromServerConnection()
+{
+    qCInfo(logData) << "用户请求断开服务端连接";
+    m_serverTcpWorkerThread->disconnectFromServer();
 }
 
 void MainWindow::onSaveTcpConfig()
@@ -1557,6 +1611,35 @@ void MainWindow::onSaveTcpConfig()
     } else {
         QMessageBox::critical(this, "错误", "TCP配置保存失败！");
         qCWarning(logData) << "TCP配置保存失败";
+    }
+}
+
+void MainWindow::onSaveServerConfig()
+{
+    qCInfo(logData) << "保存服务端配置";
+    
+    // 获取UI中的配置值
+    QString serverHost = ui->lineEdit_server_ip_address->text().trimmed();
+    int serverPort = ui->spinBox_server_port_number->value();
+    
+    // 验证配置
+    if (serverHost.isEmpty()) {
+        QMessageBox::warning(this, "警告", "服务器IP地址不能为空！");
+        return;
+    }
+    
+    // 创建服务端配置对象
+    ServerConfig config;
+    config.serverHost = serverHost;
+    config.serverPort = serverPort;
+    
+    // 保存到数据库
+    if (m_database->saveServerConfig(config)) {
+        QMessageBox::information(this, "成功", "服务端配置已保存到数据库！");
+        qCInfo(logData) << QString("服务端配置已保存 - 服务器:%1:%2").arg(serverHost).arg(serverPort);
+    } else {
+        QMessageBox::critical(this, "错误", "服务端配置保存失败！");
+        qCWarning(logData) << "服务端配置保存失败";
     }
 }
 
@@ -1718,7 +1801,7 @@ void MainWindow::onDeleteRecordsBeforeDate()
 
 void MainWindow::onTcpConnected()
 {
-    qCInfo(logData) << "TCP连接已建立";
+    qCInfo(logData) << "PLC TCP连接已建立";
     m_tcpConnected = true;  // 更新连接状态缓存
     updateConnectionStatus();
     
@@ -1729,13 +1812,58 @@ void MainWindow::onTcpConnected()
 
 void MainWindow::onTcpDisconnected()
 {
-    qCInfo(logData) << "TCP连接已断开";
+    qCInfo(logData) << "PLC TCP连接已断开";
     m_tcpConnected = false;
     updateConnectionStatus();
     
     // 更新按钮状态
     ui->pushButton_connect->setEnabled(true);
     ui->pushButton_disconnect->setEnabled(false);
+}
+
+// 服务端TCP连接相关槽函数
+void MainWindow::onServerTcpConnected()
+{
+    qCInfo(logData) << "服务端TCP连接已建立";
+    m_serverTcpConnected = true;  // 更新连接状态缓存
+    updateServerConnectionStatus();
+    
+    // 更新按钮状态
+    ui->pushButton_connect_server->setEnabled(false);
+    ui->pushButton_disconnect_server->setEnabled(true);
+}
+
+void MainWindow::onServerTcpDisconnected()
+{
+    qCInfo(logData) << "服务端TCP连接已断开";
+    m_serverTcpConnected = false;
+    updateServerConnectionStatus();
+    
+    // 更新按钮状态
+    ui->pushButton_connect_server->setEnabled(true);
+    ui->pushButton_disconnect_server->setEnabled(false);
+}
+
+void MainWindow::onServerTcpDataReceived(const QByteArray &data)
+{
+    QString message = QString::fromUtf8(data);
+    qCInfo(logData) << QString("接收到服务端数据: %1").arg(message);
+    // TODO: 后续实现服务端数据解析
+}
+
+void MainWindow::onServerTcpError(const QString &error)
+{
+    qCWarning(logData) << QString("服务端TCP错误: %1").arg(error);
+    
+    // 更新按钮状态
+    ui->pushButton_connect_server->setEnabled(true);
+    ui->pushButton_disconnect_server->setEnabled(false);
+}
+
+void MainWindow::onServerConnectionStatusReceived(bool isConnected)
+{
+    m_serverTcpConnected = isConnected;
+    updateServerConnectionStatus();
 }
 
 void MainWindow::onTcpDataReceived(const QByteArray &data)
@@ -1761,14 +1889,14 @@ void MainWindow::onConnectionStatusReceived(bool isConnected)
 
 void MainWindow::updateConnectionStatus()
 {
-    // 更新TCP连接状态标签
+    // 更新PLC TCP连接状态标签
     QLabel *tcpStatusLabel = statusBar()->findChild<QLabel*>("tcpStatusLabel");
     if (tcpStatusLabel) {
         if (m_tcpConnected) {
-            tcpStatusLabel->setText("TCP连接: 已连接");
+            tcpStatusLabel->setText("PLC连接: 已连接");
             tcpStatusLabel->setStyleSheet("QLabel { color: green; font-weight: bold; padding: 2px 8px; }");
         } else {
-            tcpStatusLabel->setText("TCP连接: 未连接");
+            tcpStatusLabel->setText("PLC连接: 未连接");
             tcpStatusLabel->setStyleSheet("QLabel { color: red; font-weight: bold; padding: 2px 8px; }");
         }
     }
@@ -1787,6 +1915,32 @@ void MainWindow::updateConnectionStatus()
     // 心跳机制已移除，显示为"无"
     if (ui->label_last_heartbeat) {
         ui->label_last_heartbeat->setText("最后心跳: 无");
+    }
+}
+
+void MainWindow::updateServerConnectionStatus()
+{
+    // 更新服务端TCP连接状态标签
+    QLabel *serverTcpStatusLabel = statusBar()->findChild<QLabel*>("serverTcpStatusLabel");
+    if (serverTcpStatusLabel) {
+        if (m_serverTcpConnected) {
+            serverTcpStatusLabel->setText("服务端连接: 已连接");
+            serverTcpStatusLabel->setStyleSheet("QLabel { color: green; font-weight: bold; padding: 2px 8px; }");
+        } else {
+            serverTcpStatusLabel->setText("服务端连接: 未连接");
+            serverTcpStatusLabel->setStyleSheet("QLabel { color: red; font-weight: bold; padding: 2px 8px; }");
+        }
+    }
+    
+    // 更新服务端连接状态标签（如果存在）
+    if (ui->label_server_connection_status) {
+        if (m_serverTcpConnected) {
+            ui->label_server_connection_status->setText("连接状态: 已连接");
+            ui->label_server_connection_status->setStyleSheet("color: green; font-weight: bold;");
+        } else {
+            ui->label_server_connection_status->setText("连接状态: 未连接");
+            ui->label_server_connection_status->setStyleSheet("color: red; font-weight: bold;");
+        }
     }
 }
 
@@ -1816,6 +1970,33 @@ void MainWindow::sendRecordToServer(const DataModel::TrayRecord &record)
     // 通过工作线程发送数据
     m_tcpWorkerThread->sendString(jsonData);
     qCInfo(logData) << QString("数据已发送到服务器: %1").arg(record.modelType);
+}
+
+void MainWindow::sendAgtSlotRecordToServer(const AgtSlotRecord &record, int slotNumber)
+{
+    // 检查服务端TCP连接状态
+    if (!m_serverTcpConnected) {
+        qCDebug(logData) << "服务端未连接，跳过发送AGT滑槽记录";
+        return;
+    }
+    
+    // 使用QJsonObject构造JSON格式的数据（更安全，自动处理转义）
+    QJsonObject jsonObj;
+    jsonObj["instructionType"] = "AGT滑槽指令";
+    jsonObj["slotNumber"] = slotNumber;
+    jsonObj["modelCode"] = record.modelCode;
+    jsonObj["modelName"] = record.modelName;
+    jsonObj["status"] = record.status;
+    jsonObj["timestamp"] = record.recordTime.toString("yyyy-MM-dd HH:mm:ss");
+    
+    // 将JSON对象转换为字符串
+    QJsonDocument jsonDoc(jsonObj);
+    QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
+    
+    // 通过服务端TCP工作线程发送数据
+    m_serverTcpWorkerThread->sendString(jsonData);
+    qCInfo(logData) << QString("AGT滑槽记录已发送到服务端 - 滑槽:%1, 车型:%2, 状态:%3")
+                    .arg(slotNumber).arg(record.modelName).arg(record.status);
 }
 
 void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, unsigned int value2,
@@ -2186,6 +2367,9 @@ void MainWindow::loadDataFromDatabase()
     // 加载TCP配置
     loadTcpConfigFromDatabase();
     
+    // 加载服务端配置
+    loadServerConfigFromDatabase();
+    
     // 加载库区数据
     loadWarehouseAreasFromDatabase();
     
@@ -2487,6 +2671,38 @@ void MainWindow::loadTcpConfigFromDatabase()
     }
     
     qCInfo(logData) << "TCP配置加载完成";
+}
+
+void MainWindow::saveServerConfigToDatabase()
+{
+    qCInfo(logData) << "保存服务端配置到数据库";
+    
+    ServerConfig config;
+    config.serverHost = ui->lineEdit_server_ip_address->text().trimmed();
+    config.serverPort = ui->spinBox_server_port_number->value();
+    
+    if (m_database->saveServerConfig(config)) {
+        qCInfo(logData) << "服务端配置已保存到数据库";
+    } else {
+        qCWarning(logData) << "服务端配置保存失败";
+    }
+}
+
+void MainWindow::loadServerConfigFromDatabase()
+{
+    qCInfo(logData) << "从数据库加载服务端配置";
+    
+    ServerConfig config = m_database->loadServerConfig();
+    
+    // 应用服务端配置到UI
+    if (!config.serverHost.isEmpty()) {
+        ui->lineEdit_server_ip_address->setText(config.serverHost);
+    }
+    if (config.serverPort > 0) {
+        ui->spinBox_server_port_number->setValue(config.serverPort);
+    }
+    
+    qCInfo(logData) << "服务端配置加载完成";
 }
 
 void MainWindow::saveDatabaseConfigToFile(const QString &hostName, int port, const QString &databaseName, const QString &userName, const QString &password)
@@ -4374,6 +4590,9 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
             qCInfo(logData) << QString("AGT滑槽记录已创建 - 滑槽:%1, 车型代码:0x%2(%3), 车型名称:%4, 状态:%5, 时间:%6")
                            .arg(i + 1).arg(modelCodeHexStr).arg(modelCodeStr).arg(modelName).arg(status)
                            .arg(recordTime.toString("yyyy-MM-dd hh:mm:ss"));
+            
+            // 发送AGT滑槽记录到服务端
+            sendAgtSlotRecordToServer(agtRecord, i + 1);
             
             // 更新库区数据：当状态为"空托盘搬入"时，空托盘数量-1
             if (status == "空托盘搬入") {
