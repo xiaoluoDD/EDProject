@@ -182,6 +182,9 @@ private:
     void updateAssemblySummary();  // 更新总装记录汇总统计
     void updateSummaryModelComboBox();  // 更新汇总统计车型下拉框
     void updateAssemblyModelComboBox();  // 更新总装界面车型下拉框
+    void updateAssemblyPickupTable();  // 更新总装引取表格
+    void onPickupShiftToggleClicked(bool checked);  // 白班/夜班切换按钮点击
+    void autoUpdatePickupShift();  // 根据当前时间自动更新班次
     void updateTableRecordForPosition(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
     void updateTableRecordStatus(const QString &lineName, const QString &modelName, const QString &status);
     void updateTrayRecordInDatabase(const QString &lineName, int position, const QString &oldModelName, const QString &newModelName, const QString &modelCode, int quantity, const QString &status);
@@ -258,6 +261,11 @@ private:
     // TCP连接状态缓存（用于快速查询，避免跨线程调用）
     bool m_tcpConnected;  // PLC连接状态
     bool m_serverTcpConnected;  // 服务端连接状态
+    
+    // 总装引取班次
+    bool m_pickupIsDayShift;  // true=白班, false=夜班
+    bool m_pickupShiftAutoMode;  // true=自动模式, false=手动模式
+    QTimer *m_pickupShiftTimer;  // 定时器，用于自动切换班次
 };
 
 #endif // MAINWINDOW_H

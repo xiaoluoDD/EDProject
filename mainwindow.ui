@@ -518,44 +518,118 @@
          </widget>
         </item>
         <item>
-         <widget class="QGroupBox" name="groupBox_assembly_list">
-          <property name="title">
-           <string>总装记录列表</string>
-          </property>
-          <layout class="QVBoxLayout" name="verticalLayout_assembly_list">
-           <item>
-            <widget class="QTableWidget" name="tableWidget_assembly">
-             <property name="alternatingRowColors">
-              <bool>true</bool>
-             </property>
-             <property name="selectionBehavior">
-              <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
-             </property>
-             <property name="sortingEnabled">
-              <bool>true</bool>
-             </property>
-             <attribute name="horizontalHeaderStretchLastSection">
-              <bool>true</bool>
-             </attribute>
-             <column>
-              <property name="text">
-               <string>车型代码</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>车型名称</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>日期</string>
-              </property>
-             </column>
-            </widget>
-           </item>
-          </layout>
-         </widget>
+         <layout class="QHBoxLayout" name="horizontalLayout_assembly_main">
+          <item>
+           <widget class="QGroupBox" name="groupBox_assembly_list">
+            <property name="title">
+             <string>总装记录列表</string>
+            </property>
+            <layout class="QVBoxLayout" name="verticalLayout_assembly_list">
+             <item>
+              <widget class="QTableWidget" name="tableWidget_assembly">
+               <property name="alternatingRowColors">
+                <bool>true</bool>
+               </property>
+               <property name="selectionBehavior">
+                <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+               </property>
+               <property name="sortingEnabled">
+                <bool>true</bool>
+               </property>
+               <attribute name="horizontalHeaderStretchLastSection">
+                <bool>true</bool>
+               </attribute>
+               <column>
+                <property name="text">
+                 <string>车型代码</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>车型名称</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>日期</string>
+                </property>
+               </column>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+          </item>
+          <item>
+           <widget class="QGroupBox" name="groupBox_assembly_pickup">
+            <property name="title">
+             <string>总装引取区域</string>
+            </property>
+            <layout class="QVBoxLayout" name="verticalLayout_assembly_pickup">
+             <item>
+              <layout class="QHBoxLayout" name="horizontalLayout_pickup_shift">
+               <item>
+                <spacer name="horizontalSpacer_pickup_shift">
+                 <property name="orientation">
+                  <enum>Qt::Orientation::Horizontal</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>40</width>
+                   <height>20</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+               <item>
+                <widget class="QPushButton" name="pushButton_pickup_shift_toggle">
+                 <property name="text">
+                  <string>白班</string>
+                 </property>
+                 <property name="checkable">
+                  <bool>true</bool>
+                 </property>
+                 <property name="checked">
+                  <bool>true</bool>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
+             <item>
+              <widget class="QTableWidget" name="tableWidget_assembly_pickup">
+               <property name="alternatingRowColors">
+                <bool>true</bool>
+               </property>
+               <property name="selectionBehavior">
+                <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+               </property>
+               <property name="sortingEnabled">
+                <bool>true</bool>
+               </property>
+               <attribute name="horizontalHeaderStretchLastSection">
+                <bool>true</bool>
+               </attribute>
+               <column>
+                <property name="text">
+                 <string>车型名称</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>引取数量/台</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>空实交换次数</string>
+                </property>
+               </column>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+          </item>
+         </layout>
         </item>
        </layout>
       </widget>

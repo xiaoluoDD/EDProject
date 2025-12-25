@@ -35,6 +35,9 @@ MainWindow::MainWindow(QWidget *parent)
     , m_warehouseEditEnabled(false)
     , m_tcpConnected(false)
     , m_serverTcpConnected(false)
+    , m_pickupIsDayShift(true)  // 默认白班
+    , m_pickupShiftAutoMode(true)  // 默认自动模式
+    , m_pickupShiftTimer(new QTimer(this))
 {
     qCInfo(logUI) << "MainWindow构造函数开始";
     
@@ -116,6 +119,17 @@ void MainWindow::setupUI()
     // 设置库区管理图例标签的富文本格式
     ui->label_warehouse_legend->setTextFormat(Qt::RichText);
     ui->label_warehouse_legend->setText("图例：<span style=\"background-color: #ff6b6b; color: white; padding: 2px 6px;\">红色</span> 代表超过最大在库，<span style=\"background-color: #ffd93d; padding: 2px 6px;\">黄色</span> 代表少于最小在库");
+    
+    // 初始化总装引取班次切换按钮
+    ui->pushButton_pickup_shift_toggle->setText("白班");
+    ui->pushButton_pickup_shift_toggle->setChecked(true);
+    
+    // 设置定时器，每分钟检查一次是否需要自动切换班次
+    connect(m_pickupShiftTimer, &QTimer::timeout, this, &MainWindow::autoUpdatePickupShift);
+    m_pickupShiftTimer->start(60000);  // 每分钟检查一次
+    
+    // 初始化时自动更新班次
+    autoUpdatePickupShift();
 }
 
 void MainWindow::setupConnections()
@@ -248,6 +262,7 @@ void MainWindow::setupConnections()
     connect(ui->pushButton_edit_warehouse, &QPushButton::clicked, this, &MainWindow::onEditWarehouseClicked);
     connect(ui->pushButton_change_password, &QPushButton::clicked, this, &MainWindow::onChangePasswordClicked);
     connect(ui->pushButton_reset_password, &QPushButton::clicked, this, &MainWindow::onResetPasswordClicked);
+    connect(ui->pushButton_pickup_shift_toggle, &QPushButton::toggled, this, &MainWindow::onPickupShiftToggleClicked);
     
     // TCP工作线程信号连接（PLC连接）
     connect(m_tcpWorkerThread, &TcpWorkerThread::connected, this, &MainWindow::onTcpConnected);
@@ -4475,6 +4490,26 @@ void MainWindow::setupAssemblyTable()
     ui->tableWidget_assembly->setColumnWidth(0, 120); // 车型代码
     ui->tableWidget_assembly->setColumnWidth(1, 150); // 车型名称
     ui->tableWidget_assembly->setColumnWidth(2, 150); // 日期
+    
+    // 设置总装引取表格属性
+    ui->tableWidget_assembly_pickup->setAlternatingRowColors(true);
+    ui->tableWidget_assembly_pickup->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tableWidget_assembly_pickup->setSortingEnabled(false);  // 禁用排序
+    
+    // 设置总装引取表头
+    QStringList pickupHeaders;
+    pickupHeaders << "车型名称" << "引取数量/台" << "空实交换次数";
+    ui->tableWidget_assembly_pickup->setHorizontalHeaderLabels(pickupHeaders);
+    
+    // 设置总装引取表格列宽
+    ui->tableWidget_assembly_pickup->setColumnWidth(0, 200); // 车型名称
+    ui->tableWidget_assembly_pickup->setColumnWidth(1, 150); // 引取数量/台
+    ui->tableWidget_assembly_pickup->setColumnWidth(2, 150); // 空实交换次数
+    
+    // 设置总装记录列表和引取区域的布局比例（总装记录列表占40%，引取区域占60%）
+    // 使用setStretch方法设置布局比例
+    ui->horizontalLayout_assembly_main->setStretch(0, 2);  // 总装记录列表（索引0）占2份
+    ui->horizontalLayout_assembly_main->setStretch(1, 3);  // 总装引取区域（索引1）占3份
 }
 
 void MainWindow::loadAssemblyRecordsFromDatabase()
@@ -4494,6 +4529,9 @@ void MainWindow::loadAssemblyRecordsFromDatabase()
     
     // 更新汇总统计
     updateAssemblySummary();
+    
+    // 更新总装引取表格
+    updateAssemblyPickupTable();
 }
 
 void MainWindow::addAssemblyRecordToTable(const AssemblyRecord &record)
@@ -4546,6 +4584,9 @@ void MainWindow::addAssemblyRecordToTable(const AssemblyRecord &record)
     if (m_summarySearchPerformed) {
     updateAssemblySummary();
     }
+    
+    // 更新总装引取表格
+    updateAssemblyPickupTable();
 }
 
 void MainWindow::updateAssemblySummary()
@@ -5271,5 +5312,197 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
         }
     } else {
         qCInfo(logData) << "总装状态字节为0x00，不处理总装记录";
+    }
+}
+
+void MainWindow::updateAssemblyPickupTable()
+{
+    qCInfo(logData) << QString("更新总装引取表格 - %1").arg(m_pickupIsDayShift ? "白班" : "夜班");
+    
+    // 清空表格
+    ui->tableWidget_assembly_pickup->setRowCount(0);
+    
+    // 计算时间范围
+    QDateTime now = QDateTime::currentDateTime();
+    QDateTime startTime, endTime;
+    
+    if (m_pickupIsDayShift) {
+        // 白班：当天7:15到17:30
+        startTime = QDateTime(now.date(), QTime(7, 15, 0));
+        endTime = QDateTime(now.date(), QTime(17, 30, 0));
+    } else {
+        // 夜班：今天的17:31到第二天的7:14
+        // 隔天夜班：昨天的17:31到今天7:14（即从昨天17:31到今天7:14的数据）
+        QDate yesterday = now.date().addDays(-1);
+        startTime = QDateTime(yesterday, QTime(17, 31, 0));
+        endTime = QDateTime(now.date(), QTime(7, 14, 59, 999));  // 包含7:14:59.999
+    }
+    
+    qCInfo(logData) << QString("时间范围: %1 到 %2")
+                    .arg(startTime.toString("yyyy-MM-dd HH:mm:ss"))
+                    .arg(endTime.toString("yyyy-MM-dd HH:mm:ss"));
+    
+    // 从总装记录表格中统计每个车型的引取数量和空实交换次数
+    QMap<QString, int> exchangeCountMap;  // 车型名称 -> 空实交换次数
+    
+    QTableWidget *assemblyTable = ui->tableWidget_assembly;
+    int modelNameColumn = 1;  // 车型名称列索引
+    int dateColumn = 2;  // 日期列索引
+    
+    // 遍历总装记录表格，统计每个车型的数据
+    for (int row = 0; row < assemblyTable->rowCount(); ++row) {
+        // 如果行被隐藏（筛选），跳过
+        if (assemblyTable->isRowHidden(row)) {
+            continue;
+        }
+        
+        QTableWidgetItem *modelNameItem = assemblyTable->item(row, modelNameColumn);
+        QTableWidgetItem *dateItem = assemblyTable->item(row, dateColumn);
+        if (!modelNameItem || !dateItem) {
+            continue;
+        }
+        
+        QString modelName = modelNameItem->text();
+        if (modelName.isEmpty()) {
+            continue;
+        }
+        
+        // 解析日期时间字符串
+        QString dateTimeStr = dateItem->text();
+        QDateTime recordDateTime = QDateTime::fromString(dateTimeStr, "yyyy-MM-dd hh:mm:ss");
+        if (!recordDateTime.isValid()) {
+            // 尝试24小时制格式
+            recordDateTime = QDateTime::fromString(dateTimeStr, "yyyy-MM-dd HH:mm:ss");
+        }
+        if (!recordDateTime.isValid()) {
+            // 尝试只包含日期的格式
+            recordDateTime = QDateTime::fromString(dateTimeStr, "yyyy-MM-dd");
+        }
+        
+        // 检查时间是否在范围内
+        if (!recordDateTime.isValid()) {
+            continue;
+        }
+        
+        // 对于夜班，需要特殊处理跨天的情况
+        bool inRange = false;
+        if (m_pickupIsDayShift) {
+            // 白班：当天7:15到17:30
+            inRange = (recordDateTime >= startTime && recordDateTime <= endTime);
+        } else {
+            // 夜班：跨天的情况，需要检查是否在昨天17:31到今天7:14之间
+            // 如果记录时间在今天7:14之前，且大于等于昨天17:31，则在范围内
+            // 或者记录时间在今天7:14之后但在今天7:15之前（这种情况不应该发生，但为了安全起见）
+            if (recordDateTime.date() == now.date()) {
+                // 记录时间是今天
+                inRange = (recordDateTime <= endTime);
+            } else if (recordDateTime.date() == now.date().addDays(-1)) {
+                // 记录时间是昨天
+                inRange = (recordDateTime >= startTime);
+            }
+        }
+        
+        if (!inRange) {
+            continue;
+        }
+        
+        // 每次总装记录代表一次空实交换
+        exchangeCountMap[modelName]++;
+    }
+    
+    // 获取所有车型的绑定数量
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    QMap<QString, int> modelQuantityMap;  // 车型名称 -> 绑定数量
+    for (const auto &model : models) {
+        modelQuantityMap[model.name] = model.quantity;
+    }
+    
+    // 显示所有车型，即使数量为0也要显示
+    for (const auto &model : models) {
+        QString modelName = model.name;
+        int exchangeCount = exchangeCountMap.value(modelName, 0);  // 如果没有记录，则为0
+        
+        // 引取数量 = 空实交换次数 × 绑定数量
+        int quantityPerTray = modelQuantityMap.value(modelName, 0);
+        int pickupCount = exchangeCount * quantityPerTray;
+        
+        int row = ui->tableWidget_assembly_pickup->rowCount();
+        ui->tableWidget_assembly_pickup->insertRow(row);
+        
+        // 车型名称
+        ui->tableWidget_assembly_pickup->setItem(row, 0, new QTableWidgetItem(modelName));
+        
+        // 引取数量/台
+        ui->tableWidget_assembly_pickup->setItem(row, 1, new QTableWidgetItem(QString::number(pickupCount)));
+        
+        // 空实交换次数
+        ui->tableWidget_assembly_pickup->setItem(row, 2, new QTableWidgetItem(QString::number(exchangeCount)));
+    }
+    
+    qCInfo(logData) << QString("总装引取表格已更新，共%1个车型").arg(models.size());
+}
+
+void MainWindow::onPickupShiftToggleClicked(bool checked)
+{
+    // 手动切换时，关闭自动模式
+    m_pickupShiftAutoMode = false;
+    
+    // checked=true表示白班，checked=false表示夜班
+    m_pickupIsDayShift = checked;
+    
+    // 更新按钮文本
+    if (checked) {
+        ui->pushButton_pickup_shift_toggle->setText("白班");
+    } else {
+        ui->pushButton_pickup_shift_toggle->setText("夜班");
+    }
+    
+    qCInfo(logData) << QString("手动切换班次: %1").arg(checked ? "白班" : "夜班");
+    
+    // 更新引取表格
+    updateAssemblyPickupTable();
+}
+
+void MainWindow::autoUpdatePickupShift()
+{
+    // 根据当前时间判断是白班还是夜班
+    QDateTime now = QDateTime::currentDateTime();
+    QTime currentTime = now.time();
+    
+    // 白班：7:15到17:30
+    // 夜班：17:31到第二天7:14
+    bool shouldBeDayShift = false;
+    
+    if (currentTime >= QTime(7, 15, 0) && currentTime <= QTime(17, 30, 0)) {
+        // 在白班时间范围内
+        shouldBeDayShift = true;
+    } else {
+        // 在夜班时间范围内（17:31-23:59 或 00:00-7:14）
+        shouldBeDayShift = false;
+    }
+    
+    if (m_pickupShiftAutoMode) {
+        // 自动模式：如果班次需要切换，则切换
+        if (m_pickupIsDayShift != shouldBeDayShift) {
+            m_pickupIsDayShift = shouldBeDayShift;
+            
+            // 更新按钮状态和文本
+            ui->pushButton_pickup_shift_toggle->blockSignals(true);  // 阻止信号触发手动模式
+            ui->pushButton_pickup_shift_toggle->setChecked(shouldBeDayShift);
+            ui->pushButton_pickup_shift_toggle->setText(shouldBeDayShift ? "白班" : "夜班");
+            ui->pushButton_pickup_shift_toggle->blockSignals(false);
+            
+            qCInfo(logData) << QString("自动切换班次: %1").arg(shouldBeDayShift ? "白班" : "夜班");
+            
+            // 更新引取表格
+            updateAssemblyPickupTable();
+        }
+    } else {
+        // 手动模式：检查手动选择的班次是否与当前时间应该的班次一致
+        if (m_pickupIsDayShift == shouldBeDayShift) {
+            // 一致，自动恢复自动模式
+            m_pickupShiftAutoMode = true;
+            qCInfo(logData) << QString("手动选择的班次与当前时间一致，自动恢复自动模式 - %1").arg(shouldBeDayShift ? "白班" : "夜班");
+        }
     }
 }
