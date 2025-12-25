@@ -241,6 +241,21 @@
              </column>
              <column>
               <property name="text">
+               <string>最大在库/台（3.5H）</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>最小在库/台（2.5H）</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>标准在库/台（1.5H）</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
                <string>数量</string>
               </property>
              </column>
@@ -254,9 +269,21 @@
                <string>空托盘（个）</string>
               </property>
              </column>
+             <column>
+              <property name="text">
+               <string>备用在库/台</string>
+              </property>
+             </column>
             </widget>
            </item>
           </layout>
+         </widget>
+        </item>
+        <item>
+         <widget class="QLabel" name="label_warehouse_legend">
+          <property name="text">
+           <string>图例：红色 代表超过最大在库，黄色 代表少于最小在库</string>
+          </property>
          </widget>
         </item>
         <item>
