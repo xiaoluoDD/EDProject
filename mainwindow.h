@@ -136,6 +136,8 @@ private:
     void addModelTableRow(const ModelManager::ModelInfo &model);
     void removeModelTableRow(const QString &code);
     void updateModelTableRow(const ModelManager::ModelInfo &model);
+    void updateED2StatisticsTable();  // 更新ED2统计表格
+    void updateED3StatisticsTable();  // 更新ED3统计表格
     void updateConnectionStatus();
     void updateServerConnectionStatus();
     void appendToCommunicationLog(const QString &message);

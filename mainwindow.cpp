@@ -359,6 +359,28 @@ void MainWindow::setupTable()
     // 初始化库区表格为不可编辑
     setWarehouseTableEditable(false);
     
+    // 设置ED2统计表格属性
+    ui->tableWidget->setAlternatingRowColors(true);
+    ui->tableWidget->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tableWidget->setSortingEnabled(false);
+    ui->tableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);  // 设置为只读
+    
+    // 设置ED2统计表格表头（4列：车型名称、托数、车型名称、托数）
+    QStringList statisticsHeaders;
+    statisticsHeaders << "车型名称" << "托数" << "车型名称" << "托数";
+    ui->tableWidget->setHorizontalHeaderLabels(statisticsHeaders);
+    
+    // 设置ED3统计表格属性
+    ui->tableWidget_2->setAlternatingRowColors(true);
+    ui->tableWidget_2->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tableWidget_2->setSortingEnabled(false);
+    ui->tableWidget_2->setEditTriggers(QAbstractItemView::NoEditTriggers);  // 设置为只读
+    
+    // 设置ED3统计表格表头（4列：车型名称、托数、车型名称、托数）
+    QStringList ed3StatisticsHeaders;
+    ed3StatisticsHeaders << "车型名称" << "托数" << "车型名称" << "托数";
+    ui->tableWidget_2->setHorizontalHeaderLabels(ed3StatisticsHeaders);
+    
     // 设置AGT滑槽记录表格
     setupAgtSlotTable();
     
@@ -394,6 +416,12 @@ void MainWindow::setupTable()
     
     // 初始化车型下拉框
     updateModelComboBox();
+    
+    // 初始化ED2统计表格
+    updateED2StatisticsTable();
+    
+    // 初始化ED3统计表格
+    updateED3StatisticsTable();
 }
 
 void MainWindow::setupTableFilter()
@@ -752,6 +780,9 @@ void MainWindow::onRecordAdded(const DataModel::TrayRecord &record)
     if (!m_isLoadingData) {
         saveTrayRecordToDatabase(record);
     }
+    
+    // 更新ED2统计表格
+    updateED2StatisticsTable();
 }
 
 void MainWindow::onRecordsCleared()
@@ -760,6 +791,9 @@ void MainWindow::onRecordsCleared()
     m_ed2Filters.clear();
     updateTableHeaderStyle(ui->tableWidget_data);
     updateStatus();
+    
+    // 更新ED2统计表格
+    updateED2StatisticsTable();
 }
 
 void MainWindow::onRecordCountChanged(int count)
@@ -778,6 +812,9 @@ void MainWindow::onED3RecordAdded(const DataModel::TrayRecord &record)
     if (!m_isLoadingData) {
         saveTrayRecordToDatabase(record);
     }
+    
+    // 更新ED3统计表格
+    updateED3StatisticsTable();
 }
 
 void MainWindow::onED3RecordsCleared()
@@ -786,6 +823,9 @@ void MainWindow::onED3RecordsCleared()
     m_ed3Filters.clear();
     updateTableHeaderStyle(ui->tableWidget_ed3_data);
     updateStatus();
+    
+    // 更新ED3统计表格
+    updateED3StatisticsTable();
 }
 
 void MainWindow::onED3RecordCountChanged(int count)
@@ -1436,6 +1476,12 @@ void MainWindow::onModelAdded(const ModelManager::ModelInfo &model)
         saveWarehouseAreaToDatabase(warehouse);
         qCInfo(logData) << QString("车型已添加到库存区 - 代码:%1, 名称:%2").arg(model.code).arg(model.name);
     }
+    
+    // 更新ED2统计表格
+    updateED2StatisticsTable();
+    
+    // 更新ED3统计表格
+    updateED3StatisticsTable();
 }
 
 void MainWindow::onModelRemoved(const QString &code)
@@ -1447,6 +1493,13 @@ void MainWindow::onModelRemoved(const QString &code)
     
     // 同时从库存区删除
     removeWarehouseTableRow(code);
+    
+    // 更新ED2统计表格
+    updateED2StatisticsTable();
+    
+    // 更新ED3统计表格
+    updateED3StatisticsTable();
+    
     m_database->deleteWarehouseArea(code);
     
     // 从数据库删除
@@ -1572,6 +1625,274 @@ void MainWindow::updateModelTableRow(const ModelManager::ModelInfo &model)
             break;
         }
     }
+}
+
+void MainWindow::updateED2StatisticsTable()
+{
+    // 获取所有车型
+    QList<ModelManager::ModelInfo> allModels = m_modelManager->getAllModels();
+    
+    // 根据当前时间判断是白班还是夜班
+    QDateTime now = QDateTime::currentDateTime();
+    QTime currentTime = now.time();
+    
+    // 白班：7:15到17:30
+    // 夜班：17:31到第二天7:14
+    bool isDayShift = false;
+    
+    if (currentTime >= QTime(7, 15, 0) && currentTime <= QTime(17, 30, 0)) {
+        // 在白班时间范围内
+        isDayShift = true;
+    } else {
+        // 在夜班时间范围内（17:31-23:59 或 00:00-7:14）
+        isDayShift = false;
+    }
+    
+    // 计算时间范围
+    QDateTime startTime, endTime;
+    
+    if (isDayShift) {
+        // 白班：当天7:15到17:30
+        startTime = QDateTime(now.date(), QTime(7, 15, 0));
+        endTime = QDateTime(now.date(), QTime(17, 30, 0));
+    } else {
+        // 夜班：昨天的17:31到今天7:14
+        QDate yesterday = now.date().addDays(-1);
+        startTime = QDateTime(yesterday, QTime(17, 31, 0));
+        endTime = QDateTime(now.date(), QTime(7, 14, 59, 999));  // 包含7:14:59.999
+    }
+    
+    qCInfo(logData) << QString("ED2统计表格更新 - %1，时间范围: %2 到 %3")
+                    .arg(isDayShift ? "白班" : "夜班")
+                    .arg(startTime.toString("yyyy-MM-dd HH:mm:ss"))
+                    .arg(endTime.toString("yyyy-MM-dd HH:mm:ss"));
+    
+    // 获取所有ED2数据记录
+    QList<DataModel::TrayRecord> allRecords = m_dataModel->getAllRecords();
+    
+    // 统计每个车型的托数
+    // 只统计正常取出的记录，正常取出+1
+    QMap<QString, int> modelTrayCount;  // 车型名称 -> 托数
+    
+    // 初始化所有车型的托数为0
+    for (const ModelManager::ModelInfo &model : allModels) {
+        modelTrayCount[model.name] = 0;
+    }
+    
+    // 遍历所有记录，统计托数
+    for (const DataModel::TrayRecord &record : allRecords) {
+        // 只统计ED2生产线的记录
+        if (record.lineName != "ED2生产线") {
+            continue;
+        }
+        
+        // 只统计"物品取出"操作的记录
+        if (!record.operation.contains("取出")) {
+            continue;
+        }
+        
+        // 检查记录时间是否在时间范围内
+        if (record.recordTime < startTime || record.recordTime > endTime) {
+            continue;
+        }
+        
+        // 检查记录状态是否为"正常取出"
+        // 使用记录的唯一标识（时间+车型+操作）作为key查找状态
+        QString statusKey = QString("%1|%2|%3")
+                           .arg(record.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                           .arg(record.modelType)
+                           .arg(record.operation);
+        
+        QString status = m_ed2RecordStatusMap.value(statusKey, "");
+        
+        // 如果状态是"异常"，跳过
+        if (status == "异常") {
+            continue;
+        }
+        
+        QString modelName = record.modelType;
+        
+        // 如果车型不在车型列表中，跳过
+        if (!modelTrayCount.contains(modelName)) {
+            continue;
+        }
+        
+        // 正常取出，托数+1
+        modelTrayCount[modelName]++;
+    }
+    
+    // 计算需要的行数（每行显示2个车型，所以需要 (车型数 + 1) / 2 行）
+    int rowCount = (allModels.size() + 1) / 2;
+    ui->tableWidget->setRowCount(rowCount);
+    
+    // 填充表格
+    for (int i = 0; i < allModels.size(); ++i) {
+        const ModelManager::ModelInfo &model = allModels[i];
+        int row = i / 2;  // 每行2个车型
+        int col = (i % 2) * 2;  // 第一组：col=0,1；第二组：col=2,3
+        
+        // 设置车型名称（第1列或第3列）
+        QTableWidgetItem *nameItem = new QTableWidgetItem(model.name);
+        nameItem->setTextAlignment(Qt::AlignCenter);
+        ui->tableWidget->setItem(row, col, nameItem);
+        
+        // 设置托数（第2列或第4列）
+        int trayCount = modelTrayCount.value(model.name, 0);
+        QTableWidgetItem *trayItem = new QTableWidgetItem(QString::number(trayCount));
+        trayItem->setTextAlignment(Qt::AlignCenter);
+        ui->tableWidget->setItem(row, col + 1, trayItem);
+    }
+    
+    // 如果车型数是奇数，清空最后一行的右侧两列
+    if (allModels.size() % 2 == 1) {
+        int lastRow = rowCount - 1;
+        if (ui->tableWidget->item(lastRow, 2) == nullptr) {
+            QTableWidgetItem *emptyNameItem = new QTableWidgetItem("");
+            emptyNameItem->setTextAlignment(Qt::AlignCenter);
+            ui->tableWidget->setItem(lastRow, 2, emptyNameItem);
+        }
+        if (ui->tableWidget->item(lastRow, 3) == nullptr) {
+            QTableWidgetItem *emptyTrayItem = new QTableWidgetItem("");
+            emptyTrayItem->setTextAlignment(Qt::AlignCenter);
+            ui->tableWidget->setItem(lastRow, 3, emptyTrayItem);
+        }
+    }
+    
+    qCInfo(logData) << QString("ED2统计表格已更新，显示%1个车型，%2").arg(allModels.size()).arg(isDayShift ? "白班" : "夜班");
+}
+
+void MainWindow::updateED3StatisticsTable()
+{
+    // 获取所有车型
+    QList<ModelManager::ModelInfo> allModels = m_modelManager->getAllModels();
+    
+    // 根据当前时间判断是白班还是夜班
+    QDateTime now = QDateTime::currentDateTime();
+    QTime currentTime = now.time();
+    
+    // 白班：7:15到17:30
+    // 夜班：17:31到第二天7:14
+    bool isDayShift = false;
+    
+    if (currentTime >= QTime(7, 15, 0) && currentTime <= QTime(17, 30, 0)) {
+        // 在白班时间范围内
+        isDayShift = true;
+    } else {
+        // 在夜班时间范围内（17:31-23:59 或 00:00-7:14）
+        isDayShift = false;
+    }
+    
+    // 计算时间范围
+    QDateTime startTime, endTime;
+    
+    if (isDayShift) {
+        // 白班：当天7:15到17:30
+        startTime = QDateTime(now.date(), QTime(7, 15, 0));
+        endTime = QDateTime(now.date(), QTime(17, 30, 0));
+    } else {
+        // 夜班：昨天的17:31到今天7:14
+        QDate yesterday = now.date().addDays(-1);
+        startTime = QDateTime(yesterday, QTime(17, 31, 0));
+        endTime = QDateTime(now.date(), QTime(7, 14, 59, 999));  // 包含7:14:59.999
+    }
+    
+    qCInfo(logData) << QString("ED3统计表格更新 - %1，时间范围: %2 到 %3")
+                    .arg(isDayShift ? "白班" : "夜班")
+                    .arg(startTime.toString("yyyy-MM-dd HH:mm:ss"))
+                    .arg(endTime.toString("yyyy-MM-dd HH:mm:ss"));
+    
+    // 获取所有ED3数据记录
+    QList<DataModel::TrayRecord> allRecords = m_dataModelED3->getAllRecords();
+    
+    // 统计每个车型的托数
+    // 只统计正常取出的记录，正常取出+1
+    QMap<QString, int> modelTrayCount;  // 车型名称 -> 托数
+    
+    // 初始化所有车型的托数为0
+    for (const ModelManager::ModelInfo &model : allModels) {
+        modelTrayCount[model.name] = 0;
+    }
+    
+    // 遍历所有记录，统计托数
+    for (const DataModel::TrayRecord &record : allRecords) {
+        // 只统计ED3生产线的记录
+        if (record.lineName != "ED3生产线") {
+            continue;
+        }
+        
+        // 只统计"物品取出"操作的记录
+        if (!record.operation.contains("取出")) {
+            continue;
+        }
+        
+        // 检查记录时间是否在时间范围内
+        if (record.recordTime < startTime || record.recordTime > endTime) {
+            continue;
+        }
+        
+        // 检查记录状态是否为"正常取出"
+        // 使用记录的唯一标识（时间+车型+操作）作为key查找状态
+        QString statusKey = QString("%1|%2|%3")
+                           .arg(record.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                           .arg(record.modelType)
+                           .arg(record.operation);
+        
+        QString status = m_ed3RecordStatusMap.value(statusKey, "");
+        
+        // 如果状态是"异常"，跳过
+        if (status == "异常") {
+            continue;
+        }
+        
+        QString modelName = record.modelType;
+        
+        // 如果车型不在车型列表中，跳过
+        if (!modelTrayCount.contains(modelName)) {
+            continue;
+        }
+        
+        // 正常取出，托数+1
+        modelTrayCount[modelName]++;
+    }
+    
+    // 计算需要的行数（每行显示2个车型，所以需要 (车型数 + 1) / 2 行）
+    int rowCount = (allModels.size() + 1) / 2;
+    ui->tableWidget_2->setRowCount(rowCount);
+    
+    // 填充表格
+    for (int i = 0; i < allModels.size(); ++i) {
+        const ModelManager::ModelInfo &model = allModels[i];
+        int row = i / 2;  // 每行2个车型
+        int col = (i % 2) * 2;  // 第一组：col=0,1；第二组：col=2,3
+        
+        // 设置车型名称（第1列或第3列）
+        QTableWidgetItem *nameItem = new QTableWidgetItem(model.name);
+        nameItem->setTextAlignment(Qt::AlignCenter);
+        ui->tableWidget_2->setItem(row, col, nameItem);
+        
+        // 设置托数（第2列或第4列）
+        int trayCount = modelTrayCount.value(model.name, 0);
+        QTableWidgetItem *trayItem = new QTableWidgetItem(QString::number(trayCount));
+        trayItem->setTextAlignment(Qt::AlignCenter);
+        ui->tableWidget_2->setItem(row, col + 1, trayItem);
+    }
+    
+    // 如果车型数是奇数，清空最后一行的右侧两列
+    if (allModels.size() % 2 == 1) {
+        int lastRow = rowCount - 1;
+        if (ui->tableWidget_2->item(lastRow, 2) == nullptr) {
+            QTableWidgetItem *emptyNameItem = new QTableWidgetItem("");
+            emptyNameItem->setTextAlignment(Qt::AlignCenter);
+            ui->tableWidget_2->setItem(lastRow, 2, emptyNameItem);
+        }
+        if (ui->tableWidget_2->item(lastRow, 3) == nullptr) {
+            QTableWidgetItem *emptyTrayItem = new QTableWidgetItem("");
+            emptyTrayItem->setTextAlignment(Qt::AlignCenter);
+            ui->tableWidget_2->setItem(lastRow, 3, emptyTrayItem);
+        }
+    }
+    
+    qCInfo(logData) << QString("ED3统计表格已更新，显示%1个车型，%2").arg(allModels.size()).arg(isDayShift ? "白班" : "夜班");
 }
 
 // TCP通讯相关方法
@@ -2436,6 +2757,12 @@ void MainWindow::loadDataFromDatabase()
     
     // 重置加载数据标志
     m_isLoadingData = false;
+    
+    // 更新ED2统计表格（数据加载完成后）
+    updateED2StatisticsTable();
+    
+    // 更新ED3统计表格（数据加载完成后）
+    updateED3StatisticsTable();
     
     qCInfo(logData) << "数据加载完成";
 }
@@ -5461,6 +5788,12 @@ void MainWindow::onPickupShiftToggleClicked(bool checked)
     
     // 更新引取表格
     updateAssemblyPickupTable();
+    
+    // 更新ED2统计表格
+    updateED2StatisticsTable();
+    
+    // 更新ED3统计表格
+    updateED3StatisticsTable();
 }
 
 void MainWindow::autoUpdatePickupShift()
@@ -5497,6 +5830,10 @@ void MainWindow::autoUpdatePickupShift()
             // 更新引取表格
             updateAssemblyPickupTable();
         }
+        
+        // 无论班次是否切换，都更新ED2和ED3统计表格（因为时间范围可能变化）
+        updateED2StatisticsTable();
+        updateED3StatisticsTable();
     } else {
         // 手动模式：检查手动选择的班次是否与当前时间应该的班次一致
         if (m_pickupIsDayShift == shouldBeDayShift) {
@@ -5504,5 +5841,13 @@ void MainWindow::autoUpdatePickupShift()
             m_pickupShiftAutoMode = true;
             qCInfo(logData) << QString("手动选择的班次与当前时间一致，自动恢复自动模式 - %1").arg(shouldBeDayShift ? "白班" : "夜班");
         }
+        
+        // 手动模式也更新ED2和ED3统计表格（使用当前选择的班次）
+        updateED2StatisticsTable();
+        updateED3StatisticsTable();
     }
 }
+
+
+
+

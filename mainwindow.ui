@@ -18,7 +18,7 @@
     <item>
      <widget class="QTabWidget" name="tabWidget">
       <property name="currentIndex">
-       <number>5</number>
+       <number>0</number>
       </property>
       <widget class="QWidget" name="tab_data_record">
        <attribute name="title">
@@ -70,47 +70,78 @@
           <property name="title">
            <string>ED2数据记录</string>
           </property>
-          <layout class="QVBoxLayout" name="verticalLayout_table">
+          <layout class="QHBoxLayout" name="horizontalLayout">
            <item>
-            <widget class="QTableWidget" name="tableWidget_data">
-             <property name="alternatingRowColors">
-              <bool>true</bool>
+            <layout class="QVBoxLayout" name="verticalLayout" stretch="6,4">
+             <property name="spacing">
+              <number>0</number>
              </property>
-             <property name="selectionBehavior">
-              <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
-             </property>
-             <property name="sortingEnabled">
-              <bool>true</bool>
-             </property>
-             <attribute name="horizontalHeaderStretchLastSection">
-              <bool>true</bool>
-             </attribute>
-             <column>
-              <property name="text">
-               <string>记录时间</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>车型代码</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>车型名称</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>数量</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>状态</string>
-              </property>
-             </column>
-            </widget>
+             <item>
+              <widget class="QTableWidget" name="tableWidget_data">
+               <property name="alternatingRowColors">
+                <bool>true</bool>
+               </property>
+               <property name="selectionBehavior">
+                <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+               </property>
+               <property name="sortingEnabled">
+                <bool>true</bool>
+               </property>
+               <attribute name="horizontalHeaderStretchLastSection">
+                <bool>true</bool>
+               </attribute>
+               <column>
+                <property name="text">
+                 <string>记录时间</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>车型代码</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>车型名称</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>数量</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>状态</string>
+                </property>
+               </column>
+              </widget>
+             </item>
+             <item>
+              <widget class="QTableWidget" name="tableWidget">
+               <column>
+                <property name="text">
+                 <string>车型名称</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>托数</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>车型名称</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>托数</string>
+                </property>
+               </column>
+              </widget>
+             </item>
+            </layout>
            </item>
           </layout>
          </widget>
@@ -157,47 +188,78 @@
           <property name="title">
            <string>ED3数据记录</string>
           </property>
-          <layout class="QVBoxLayout" name="verticalLayout_ed3_table">
+          <layout class="QHBoxLayout" name="horizontalLayout_2">
            <item>
-            <widget class="QTableWidget" name="tableWidget_ed3_data">
-             <property name="alternatingRowColors">
-              <bool>true</bool>
+            <layout class="QVBoxLayout" name="verticalLayout_2" stretch="6,4">
+             <property name="spacing">
+              <number>0</number>
              </property>
-             <property name="selectionBehavior">
-              <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
-             </property>
-             <property name="sortingEnabled">
-              <bool>true</bool>
-             </property>
-             <attribute name="horizontalHeaderStretchLastSection">
-              <bool>true</bool>
-             </attribute>
-             <column>
-              <property name="text">
-               <string>记录时间</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>车型代码</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>车型名称</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>数量</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>状态</string>
-              </property>
-             </column>
-            </widget>
+             <item>
+              <widget class="QTableWidget" name="tableWidget_ed3_data">
+               <property name="alternatingRowColors">
+                <bool>true</bool>
+               </property>
+               <property name="selectionBehavior">
+                <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+               </property>
+               <property name="sortingEnabled">
+                <bool>true</bool>
+               </property>
+               <attribute name="horizontalHeaderStretchLastSection">
+                <bool>true</bool>
+               </attribute>
+               <column>
+                <property name="text">
+                 <string>记录时间</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>车型代码</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>车型名称</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>数量</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>状态</string>
+                </property>
+               </column>
+              </widget>
+             </item>
+             <item>
+              <widget class="QTableWidget" name="tableWidget_2">
+               <column>
+                <property name="text">
+                 <string>车型名称</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>托数</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>车型名称</string>
+                </property>
+               </column>
+               <column>
+                <property name="text">
+                 <string>托数</string>
+                </property>
+               </column>
+              </widget>
+             </item>
+            </layout>
            </item>
           </layout>
          </widget>
@@ -1367,3 +1429,4 @@
  <resources/>
  <connections/>
 </ui>
+
