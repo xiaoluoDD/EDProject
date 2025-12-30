@@ -38,6 +38,8 @@
 #include "tcpworkerthread.h"
 #include "database.h"
 #include "positioneditdialog.h"
+#include <QTcpServer>
+#include <QTcpSocket>
 
 // 前向声明
 struct WarehouseArea;
@@ -220,6 +222,10 @@ private:
     TcpWorkerThread *m_tcpWorkerThread;  // TCP工作线程（PLC连接）
     TcpWorkerThread *m_serverTcpWorkerThread;  // 服务端TCP工作线程
     
+    // AGT指令TCP服务端（用于向客户端发送AGT滑槽指令）
+    QTcpServer *m_agtTcpServer;  // TCP服务端
+    QList<QTcpSocket*> m_agtClients;  // 连接的客户端列表
+    
     // 数据库
     Database *m_database;
     
@@ -283,6 +289,14 @@ private:
     void sendAssemblyPickupToServer();     // 发送总装引取信息
     void startPeriodicReport();            // 启动定时上报
     void stopPeriodicReport();             // 停止定时上报
+    
+    // AGT指令TCP服务端相关方法
+    void startAgtTcpServer();             // 启动AGT指令TCP服务端
+    void stopAgtTcpServer();               // 停止AGT指令TCP服务端
+    void onAgtTcpServerNewConnection();    // 新客户端连接
+    void onAgtTcpClientDisconnected();    // 客户端断开连接
+    void onAgtTcpClientDataReceived();    // 接收客户端数据
+    void sendAgtDataToClients(const QByteArray &data);  // 向所有客户端发送数据
 };
 
 #endif // MAINWINDOW_H

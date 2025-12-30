@@ -41,6 +41,7 @@ MainWindow::MainWindow(QWidget *parent)
     , m_pickupShiftTimer(new QTimer(this))
     , m_reportTimer(new QTimer(this))
     , m_reportStep(0)
+    , m_agtTcpServer(new QTcpServer(this))
 {
     qCInfo(logUI) << "MainWindow构造函数开始";
     
@@ -63,6 +64,13 @@ MainWindow::MainWindow(QWidget *parent)
 MainWindow::~MainWindow()
 {
     qCInfo(logUI) << "MainWindow析构函数开始";
+    
+    // 停止定时上报
+    stopPeriodicReport();
+    
+    // 停止AGT指令TCP服务端
+    stopAgtTcpServer();
+    
     delete ui;
     qCInfo(logUI) << "MainWindow析构完成";
 }
@@ -295,6 +303,10 @@ void MainWindow::setupConnections()
     m_reportTimer->setInterval(3000);  // 3秒间隔
     connect(m_reportTimer, &QTimer::timeout, this, &MainWindow::onReportTimerTimeout);
     qCInfo(logData) << "定时上报定时器已初始化";
+    
+    // AGT指令TCP服务端设置
+    connect(m_agtTcpServer, &QTcpServer::newConnection, this, &MainWindow::onAgtTcpServerNewConnection);
+    startAgtTcpServer();  // 启动TCP服务端
     
     // 库区管理标签页切换事件
     connect(ui->tabWidget, &QTabWidget::currentChanged, this, &MainWindow::onTabChanged);
@@ -2361,9 +2373,9 @@ void MainWindow::sendRecordToServer(const DataModel::TrayRecord &record)
 
 void MainWindow::sendAgtSlotRecordToServer(const AgtSlotRecord &record, int slotNumber)
 {
-    // 检查服务端TCP连接状态
-    if (!m_serverTcpConnected) {
-        qCDebug(logData) << "服务端未连接，跳过发送AGT滑槽记录";
+    // 检查是否有客户端连接
+    if (m_agtClients.isEmpty()) {
+        qCDebug(logData) << "没有客户端连接，跳过发送AGT滑槽记录";
         return;
     }
     
@@ -2380,10 +2392,10 @@ void MainWindow::sendAgtSlotRecordToServer(const AgtSlotRecord &record, int slot
     QJsonDocument jsonDoc(jsonObj);
     QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
     
-    // 通过服务端TCP工作线程发送数据
-    m_serverTcpWorkerThread->sendString(jsonData);
-    qCInfo(logData) << QString("AGT滑槽记录已发送到服务端 - 滑槽:%1, 车型:%2, 状态:%3")
-                    .arg(slotNumber).arg(record.modelName).arg(record.status);
+    // 通过TCP服务端向所有连接的客户端发送数据
+    sendAgtDataToClients(jsonData.toUtf8());
+    qCInfo(logData) << QString("AGT滑槽记录已发送到客户端 - 滑槽:%1, 车型:%2, 状态:%3, 客户端数:%4")
+                    .arg(slotNumber).arg(record.modelName).arg(record.status).arg(m_agtClients.size());
 }
 
 void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, unsigned int value2,
@@ -6149,6 +6161,119 @@ void MainWindow::sendAssemblyPickupToServer()
     
     m_serverTcpWorkerThread->sendString(jsonData);
     qCInfo(logData) << QString("总装引取信息已发送到服务端，共%1条记录，班次：%2").arg(pickupDataArray.size()).arg(shift);
+}
+
+// ==================== AGT指令TCP服务端相关方法 ====================
+
+void MainWindow::startAgtTcpServer()
+{
+    if (m_agtTcpServer->isListening()) {
+        qCInfo(logData) << "AGT指令TCP服务端已在运行";
+        return;
+    }
+    
+    // 默认端口8888，可以根据需要修改
+    quint16 port = 8888;
+    
+    if (m_agtTcpServer->listen(QHostAddress::Any, port)) {
+        qCInfo(logData) << QString("AGT指令TCP服务端启动成功，端口: %1").arg(port);
+    } else {
+        qCWarning(logData) << QString("AGT指令TCP服务端启动失败，端口: %1, 错误: %2")
+                           .arg(port).arg(m_agtTcpServer->errorString());
+    }
+}
+
+void MainWindow::stopAgtTcpServer()
+{
+    // 断开所有客户端
+    for (QTcpSocket *client : m_agtClients) {
+        client->disconnectFromHost();
+        if (client->state() != QAbstractSocket::UnconnectedState) {
+            client->waitForDisconnected(1000);
+        }
+        client->deleteLater();
+    }
+    m_agtClients.clear();
+    
+    // 停止服务器
+    if (m_agtTcpServer->isListening()) {
+        m_agtTcpServer->close();
+        qCInfo(logData) << "AGT指令TCP服务端已停止";
+    }
+}
+
+void MainWindow::onAgtTcpServerNewConnection()
+{
+    QTcpSocket *client = m_agtTcpServer->nextPendingConnection();
+    if (client) {
+        m_agtClients.append(client);
+        connect(client, &QTcpSocket::disconnected, this, &MainWindow::onAgtTcpClientDisconnected);
+        connect(client, &QTcpSocket::readyRead, this, &MainWindow::onAgtTcpClientDataReceived);
+        
+        qCInfo(logData) << QString("新客户端连接到AGT指令服务端，IP: %1, 端口: %2, 当前客户端数: %3")
+                       .arg(client->peerAddress().toString())
+                       .arg(client->peerPort())
+                       .arg(m_agtClients.size());
+    }
+}
+
+void MainWindow::onAgtTcpClientDisconnected()
+{
+    QTcpSocket *client = qobject_cast<QTcpSocket*>(sender());
+    if (client) {
+        qCInfo(logData) << QString("客户端断开AGT指令服务端连接，IP: %1")
+                       .arg(client->peerAddress().toString());
+        m_agtClients.removeAll(client);
+        client->deleteLater();
+        qCInfo(logData) << QString("当前客户端数: %1").arg(m_agtClients.size());
+    }
+}
+
+void MainWindow::onAgtTcpClientDataReceived()
+{
+    QTcpSocket *client = qobject_cast<QTcpSocket*>(sender());
+    if (client) {
+        QByteArray data = client->readAll();
+        qCInfo(logData) << QString("收到客户端数据，大小: %1 字节，IP: %2")
+                       .arg(data.size())
+                       .arg(client->peerAddress().toString());
+        // 如果需要处理客户端发送的数据，可以在这里添加处理逻辑
+    }
+}
+
+void MainWindow::sendAgtDataToClients(const QByteArray &data)
+{
+    if (m_agtClients.isEmpty()) {
+        qCDebug(logData) << "没有连接的客户端，无法发送数据";
+        return;
+    }
+    
+    // 向所有连接的客户端发送数据
+    int successCount = 0;
+    int failCount = 0;
+    
+    for (QTcpSocket *client : m_agtClients) {
+        if (client->state() == QAbstractSocket::ConnectedState) {
+            qint64 bytesWritten = client->write(data);
+            if (bytesWritten == data.size()) {
+                client->flush();  // 立即刷新缓冲区
+                successCount++;
+            } else {
+                qCWarning(logData) << QString("数据发送不完整，已发送: %1 字节，总大小: %2 字节")
+                                  .arg(bytesWritten).arg(data.size());
+                failCount++;
+            }
+        } else {
+            failCount++;
+        }
+    }
+    
+    if (successCount > 0) {
+        qCInfo(logData) << QString("AGT数据已发送到 %1 个客户端，失败: %2 个")
+                       .arg(successCount).arg(failCount);
+    } else {
+        qCWarning(logData) << QString("AGT数据发送失败，所有客户端都无法发送");
+    }
 }
 
 
