@@ -268,6 +268,21 @@ private:
     bool m_pickupIsDayShift;  // true=白班, false=夜班
     bool m_pickupShiftAutoMode;  // true=自动模式, false=手动模式
     QTimer *m_pickupShiftTimer;  // 定时器，用于自动切换班次
+    
+    // 定时上报相关
+    QTimer *m_reportTimer;  // 定时上报定时器
+    int m_reportStep;       // 当前上报步骤（0=槽位, 1=统计, 2=库区, 3=引取）
+    
+private slots:
+    void onReportTimerTimeout();  // 定时器超时处理
+    
+private:
+    void sendSlotInfoToServer();           // 发送槽位信息
+    void sendStatisticsToServer();        // 发送统计信息
+    void sendWarehouseInfoToServer();      // 发送库区管理信息
+    void sendAssemblyPickupToServer();     // 发送总装引取信息
+    void startPeriodicReport();            // 启动定时上报
+    void stopPeriodicReport();             // 停止定时上报
 };
 
 #endif // MAINWINDOW_H

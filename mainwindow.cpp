@@ -16,6 +16,7 @@
 #include <QFile>
 #include <QJsonObject>
 #include <QJsonDocument>
+#include <QJsonArray>
 
 // 定义默认密码常量（底层不可修改密码）
 const QString MainWindow::DEFAULT_WAREHOUSE_PASSWORD = "666888";
@@ -38,6 +39,8 @@ MainWindow::MainWindow(QWidget *parent)
     , m_pickupIsDayShift(true)  // 默认白班
     , m_pickupShiftAutoMode(true)  // 默认自动模式
     , m_pickupShiftTimer(new QTimer(this))
+    , m_reportTimer(new QTimer(this))
+    , m_reportStep(0)
 {
     qCInfo(logUI) << "MainWindow构造函数开始";
     
@@ -287,6 +290,11 @@ void MainWindow::setupConnections()
     // 启动服务端TCP工作线程
     m_serverTcpWorkerThread->start();
     qCInfo(logData) << "服务端TCP工作线程已启动";
+    
+    // 定时上报定时器设置
+    m_reportTimer->setInterval(3000);  // 3秒间隔
+    connect(m_reportTimer, &QTimer::timeout, this, &MainWindow::onReportTimerTimeout);
+    qCInfo(logData) << "定时上报定时器已初始化";
     
     // 库区管理标签页切换事件
     connect(ui->tabWidget, &QTabWidget::currentChanged, this, &MainWindow::onTabChanged);
@@ -2204,6 +2212,9 @@ void MainWindow::onServerTcpConnected()
     // 更新按钮状态
     ui->pushButton_connect_server->setEnabled(false);
     ui->pushButton_disconnect_server->setEnabled(true);
+    
+    // 启动定时上报
+    startPeriodicReport();
 }
 
 void MainWindow::onServerTcpDisconnected()
@@ -2215,6 +2226,9 @@ void MainWindow::onServerTcpDisconnected()
     // 更新按钮状态
     ui->pushButton_connect_server->setEnabled(true);
     ui->pushButton_disconnect_server->setEnabled(false);
+    
+    // 停止定时上报
+    stopPeriodicReport();
 }
 
 void MainWindow::onServerTcpDataReceived(const QByteArray &data)
@@ -5846,6 +5860,295 @@ void MainWindow::autoUpdatePickupShift()
         updateED2StatisticsTable();
         updateED3StatisticsTable();
     }
+}
+
+// ==================== 定时上报相关方法 ====================
+
+void MainWindow::startPeriodicReport()
+{
+    if (m_reportTimer->isActive()) {
+        qCInfo(logData) << "定时上报已在运行";
+        return;
+    }
+    
+    m_reportStep = 0;  // 重置步骤
+    m_reportTimer->start();
+    qCInfo(logData) << "定时上报已启动，每3秒发送一个部分，12秒完成一轮";
+}
+
+void MainWindow::stopPeriodicReport()
+{
+    if (m_reportTimer->isActive()) {
+        m_reportTimer->stop();
+        qCInfo(logData) << "定时上报已停止";
+    }
+}
+
+void MainWindow::onReportTimerTimeout()
+{
+    switch (m_reportStep) {
+        case 0:
+            sendSlotInfoToServer();
+            break;
+        case 1:
+            sendStatisticsToServer();
+            break;
+        case 2:
+            sendWarehouseInfoToServer();
+            break;
+        case 3:
+            sendAssemblyPickupToServer();
+            break;
+    }
+    
+    // 循环步骤：0 -> 1 -> 2 -> 3 -> 0
+    m_reportStep = (m_reportStep + 1) % 4;
+}
+
+void MainWindow::sendSlotInfoToServer()
+{
+    if (!m_serverTcpConnected) {
+        qCDebug(logData) << "服务端未连接，跳过发送槽位信息";
+        return;
+    }
+    
+    qCInfo(logData) << "开始发送ED槽位信息";
+    
+    QJsonObject rootObj;
+    rootObj["action"] = "show";
+    rootObj["type"] = "ED槽位信息";
+    rootObj["timestamp"] = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
+    
+    QJsonObject dataObj;
+    
+    // ED2槽位信息
+    QJsonArray ed2SlotsArray;
+    QList<PositionData> ed2Positions = ui->ed2LineWidget->getPositionData();
+    for (int i = 0; i < 44; i++) {
+        QJsonObject slotObj;
+        slotObj["position"] = i;
+        if (i < ed2Positions.size() && !ed2Positions[i].isEmpty) {
+            slotObj["modelType"] = ed2Positions[i].modelType;
+            slotObj["status"] = ed2Positions[i].status;
+        } else {
+            slotObj["modelType"] = "";
+            slotObj["status"] = "";
+        }
+        ed2SlotsArray.append(slotObj);
+    }
+    dataObj["ed2Slots"] = ed2SlotsArray;
+    
+    // ED3槽位信息
+    QJsonArray ed3SlotsArray;
+    QList<PositionData> ed3Positions = ui->ed3LineWidget->getPositionData();
+    for (int i = 0; i < 44; i++) {
+        QJsonObject slotObj;
+        slotObj["position"] = i;
+        if (i < ed3Positions.size() && !ed3Positions[i].isEmpty) {
+            slotObj["modelType"] = ed3Positions[i].modelType;
+            slotObj["status"] = ed3Positions[i].status;
+        } else {
+            slotObj["modelType"] = "";
+            slotObj["status"] = "";
+        }
+        ed3SlotsArray.append(slotObj);
+    }
+    dataObj["ed3Slots"] = ed3SlotsArray;
+    
+    rootObj["data"] = dataObj;
+    
+    QJsonDocument jsonDoc(rootObj);
+    QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
+    
+    m_serverTcpWorkerThread->sendString(jsonData);
+    qCInfo(logData) << "ED槽位信息已发送到服务端";
+}
+
+void MainWindow::sendStatisticsToServer()
+{
+    if (!m_serverTcpConnected) {
+        qCDebug(logData) << "服务端未连接，跳过发送统计信息";
+        return;
+    }
+    
+    qCInfo(logData) << "开始发送ED统计信息";
+    
+    // 确保统计表格已更新
+    updateED2StatisticsTable();
+    updateED3StatisticsTable();
+    
+    QJsonObject rootObj;
+    rootObj["action"] = "show";
+    rootObj["type"] = "ED统计信息";
+    rootObj["timestamp"] = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
+    
+    QJsonObject dataObj;
+    
+    // ED2统计信息
+    QJsonArray ed2StatisticsArray;
+    QTableWidget *ed2Table = ui->tableWidget;
+    for (int row = 0; row < ed2Table->rowCount(); row++) {
+        // 第一组：第0列是车型名称，第1列是托数
+        QTableWidgetItem *nameItem1 = ed2Table->item(row, 0);
+        QTableWidgetItem *trayItem1 = ed2Table->item(row, 1);
+        if (nameItem1 && trayItem1) {
+            QString modelName = nameItem1->text().trimmed();
+            if (!modelName.isEmpty()) {
+                QJsonObject statObj;
+                statObj["modelName"] = modelName;
+                statObj["trayCount"] = trayItem1->text().toInt();
+                ed2StatisticsArray.append(statObj);
+            }
+        }
+        
+        // 第二组：第2列是车型名称，第3列是托数
+        QTableWidgetItem *nameItem2 = ed2Table->item(row, 2);
+        QTableWidgetItem *trayItem2 = ed2Table->item(row, 3);
+        if (nameItem2 && trayItem2) {
+            QString modelName = nameItem2->text().trimmed();
+            if (!modelName.isEmpty()) {
+                QJsonObject statObj;
+                statObj["modelName"] = modelName;
+                statObj["trayCount"] = trayItem2->text().toInt();
+                ed2StatisticsArray.append(statObj);
+            }
+        }
+    }
+    dataObj["ed2Statistics"] = ed2StatisticsArray;
+    
+    // ED3统计信息
+    QJsonArray ed3StatisticsArray;
+    QTableWidget *ed3Table = ui->tableWidget_2;
+    for (int row = 0; row < ed3Table->rowCount(); row++) {
+        // 第一组：第0列是车型名称，第1列是托数
+        QTableWidgetItem *nameItem1 = ed3Table->item(row, 0);
+        QTableWidgetItem *trayItem1 = ed3Table->item(row, 1);
+        if (nameItem1 && trayItem1) {
+            QString modelName = nameItem1->text().trimmed();
+            if (!modelName.isEmpty()) {
+                QJsonObject statObj;
+                statObj["modelName"] = modelName;
+                statObj["trayCount"] = trayItem1->text().toInt();
+                ed3StatisticsArray.append(statObj);
+            }
+        }
+        
+        // 第二组：第2列是车型名称，第3列是托数
+        QTableWidgetItem *nameItem2 = ed3Table->item(row, 2);
+        QTableWidgetItem *trayItem2 = ed3Table->item(row, 3);
+        if (nameItem2 && trayItem2) {
+            QString modelName = nameItem2->text().trimmed();
+            if (!modelName.isEmpty()) {
+                QJsonObject statObj;
+                statObj["modelName"] = modelName;
+                statObj["trayCount"] = trayItem2->text().toInt();
+                ed3StatisticsArray.append(statObj);
+            }
+        }
+    }
+    dataObj["ed3Statistics"] = ed3StatisticsArray;
+    
+    rootObj["data"] = dataObj;
+    
+    QJsonDocument jsonDoc(rootObj);
+    QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
+    
+    m_serverTcpWorkerThread->sendString(jsonData);
+    qCInfo(logData) << "ED统计信息已发送到服务端";
+}
+
+void MainWindow::sendWarehouseInfoToServer()
+{
+    if (!m_serverTcpConnected) {
+        qCDebug(logData) << "服务端未连接，跳过发送库区管理信息";
+        return;
+    }
+    
+    qCInfo(logData) << "开始发送库区管理信息";
+    
+    // 从数据库加载库区数据
+    QList<WarehouseArea> warehouses = m_database->loadWarehouseAreas();
+    
+    QJsonObject rootObj;
+    rootObj["action"] = "show";
+    rootObj["type"] = "库区管理信息";
+    rootObj["timestamp"] = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
+    
+    QJsonObject dataObj;
+    QJsonArray warehousesArray;
+    
+    for (const WarehouseArea &warehouse : warehouses) {
+        QJsonObject warehouseObj;
+        warehouseObj["modelCode"] = warehouse.modelCode;
+        warehouseObj["modelName"] = warehouse.modelName;
+        warehouseObj["maxStockPerUnit"] = warehouse.maxStockPerUnit;
+        warehouseObj["minStockPerUnit"] = warehouse.minStockPerUnit;
+        warehouseObj["standardStockPerUnit"] = warehouse.standardStockPerUnit;
+        warehouseObj["quantity"] = warehouse.quantity;
+        warehouseObj["fullTrayCount"] = warehouse.fullTrayCount;
+        warehouseObj["emptyTrayCount"] = warehouse.emptyTrayCount;
+        warehouseObj["backupStockPerUnit"] = warehouse.backupStockPerUnit;
+        warehousesArray.append(warehouseObj);
+    }
+    
+    dataObj["warehouses"] = warehousesArray;
+    rootObj["data"] = dataObj;
+    
+    QJsonDocument jsonDoc(rootObj);
+    QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
+    
+    m_serverTcpWorkerThread->sendString(jsonData);
+    qCInfo(logData) << QString("库区管理信息已发送到服务端，共%1条记录").arg(warehouses.size());
+}
+
+void MainWindow::sendAssemblyPickupToServer()
+{
+    if (!m_serverTcpConnected) {
+        qCDebug(logData) << "服务端未连接，跳过发送总装引取信息";
+        return;
+    }
+    
+    qCInfo(logData) << "开始发送总装引取信息";
+    
+    // 确保总装引取表格已更新
+    updateAssemblyPickupTable();
+    
+    QJsonObject rootObj;
+    rootObj["action"] = "show";
+    rootObj["type"] = "总装引取信息";
+    rootObj["timestamp"] = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
+    
+    QJsonObject dataObj;
+    
+    // 获取当前班次
+    QString shift = m_pickupIsDayShift ? "白班" : "夜班";
+    dataObj["shift"] = shift;
+    
+    // 从总装引取表格获取数据
+    QJsonArray pickupDataArray;
+    QTableWidget *pickupTable = ui->tableWidget_assembly_pickup;
+    for (int row = 0; row < pickupTable->rowCount(); row++) {
+        QTableWidgetItem *nameItem = pickupTable->item(row, 0);  // 车型名称列
+        QTableWidgetItem *pickupItem = pickupTable->item(row, 1);  // 引取数量/台列
+        QTableWidgetItem *exchangeItem = pickupTable->item(row, 2);  // 空实交换次数列
+        
+        if (nameItem && pickupItem && exchangeItem) {
+            QJsonObject pickupObj;
+            pickupObj["modelName"] = nameItem->text();
+            pickupObj["pickupCount"] = pickupItem->text().toInt();
+            pickupObj["exchangeCount"] = exchangeItem->text().toInt();
+            pickupDataArray.append(pickupObj);
+        }
+    }
+    
+    dataObj["pickupData"] = pickupDataArray;
+    rootObj["data"] = dataObj;
+    
+    QJsonDocument jsonDoc(rootObj);
+    QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
+    
+    m_serverTcpWorkerThread->sendString(jsonData);
+    qCInfo(logData) << QString("总装引取信息已发送到服务端，共%1条记录，班次：%2").arg(pickupDataArray.size()).arg(shift);
 }
 
 
