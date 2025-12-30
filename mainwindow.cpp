@@ -5928,7 +5928,7 @@ void MainWindow::sendSlotInfoToServer()
     
     QJsonObject rootObj;
     rootObj["action"] = "show";
-    rootObj["type"] = "ED槽位信息";
+    rootObj["type"] = "ED Slot Information";
     rootObj["timestamp"] = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
     
     QJsonObject dataObj;
@@ -5991,7 +5991,7 @@ void MainWindow::sendStatisticsToServer()
     
     QJsonObject rootObj;
     rootObj["action"] = "show";
-    rootObj["type"] = "ED统计信息";
+    rootObj["type"] = "ED Statistical Information";
     rootObj["timestamp"] = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
     
     QJsonObject dataObj;
@@ -6083,7 +6083,7 @@ void MainWindow::sendWarehouseInfoToServer()
     
     QJsonObject rootObj;
     rootObj["action"] = "show";
-    rootObj["type"] = "库区管理信息";
+    rootObj["type"] = "Storage Area Management Information";
     rootObj["timestamp"] = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
     
     QJsonObject dataObj;
@@ -6127,7 +6127,7 @@ void MainWindow::sendAssemblyPickupToServer()
     
     QJsonObject rootObj;
     rootObj["action"] = "show";
-    rootObj["type"] = "总装引取信息";
+    rootObj["type"] = "Final Assembly Withdrawal Information";
     rootObj["timestamp"] = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
     
     QJsonObject dataObj;
