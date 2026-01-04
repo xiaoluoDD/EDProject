@@ -16,7 +16,8 @@ SOURCES += \
     tcpclient.cpp \
     tcpworkerthread.cpp \
     database.cpp \
-    positioneditdialog.cpp
+    positioneditdialog.cpp \
+    multiheader.cpp
 
 # 头文件
 HEADERS += \
@@ -28,7 +29,8 @@ HEADERS += \
     tcpclient.h \
     tcpworkerthread.h \
     database.h \
-    positioneditdialog.h
+    positioneditdialog.h \
+    multiheader.h
 
 # UI文件
 FORMS += \

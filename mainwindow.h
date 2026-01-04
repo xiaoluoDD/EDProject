@@ -38,6 +38,7 @@
 #include "tcpworkerthread.h"
 #include "database.h"
 #include "positioneditdialog.h"
+#include "multiheader.h"
 #include <QTcpServer>
 #include <QTcpSocket>
 
@@ -175,7 +176,8 @@ private:
     void addWarehouseTableRow(const WarehouseArea &warehouse);
     void updateWarehouseTableRow(const WarehouseArea &warehouse);
     void removeWarehouseTableRow(const QString &modelCode);
-    void updateWarehouseOnExit(const QString &modelName, int trayCount = 1);  // 取出时更新库区数据
+    void updateWarehouseOnEntry(const QString &modelName);  // ED进入时更新库区数据（ED线+1）
+    void updateWarehouseOnExit(const QString &modelName, int trayCount = 1);  // 取出时更新库区数据（ED线-1，实托盘+1）
     void updateWarehouseOnAgtEmptyTrayIn(const QString &modelName);  // AGT空托盘搬入时更新库区数据
     void updateWarehouseOnAssembly(const QString &modelName);  // 总装时更新库区数据
     void updateWarehouseOnBackup(const QString &modelName);  // BACKUP时更新库区数据（实托盘-1，数量减少，空托盘+1）

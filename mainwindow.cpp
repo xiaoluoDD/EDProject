@@ -157,7 +157,7 @@ void MainWindow::setupUI()
     
     // 设置库区管理图例标签的富文本格式
     ui->label_warehouse_legend->setTextFormat(Qt::RichText);
-    ui->label_warehouse_legend->setText("图例：<span style=\"background-color: #ff6b6b; color: white; padding: 2px 6px;\">红色</span> 代表超过最大在库，<span style=\"background-color: #ffd93d; padding: 2px 6px;\">黄色</span> 代表少于最小在库");
+    ui->label_warehouse_legend->setText("图例：<span style=\"background-color: #ffd93d; padding: 2px 6px;\">黄色</span> 代表超过最大在库，<span style=\"background-color: #ff6b6b; color: white; padding: 2px 6px;\">红色</span> 代表少于最小在库或少于警戒在库");
     
     // 初始化总装引取班次切换按钮
     ui->pushButton_pickup_shift_toggle->setText("白班");
@@ -218,33 +218,39 @@ void MainWindow::setupConnections()
             return;
         }
         
-        // 可编辑的列：2=最大在库/台, 3=最小在库/台, 4=标准在库/台, 6=实托盘, 7=空托盘, 8=备用在库/台
-        if (column == 2 || column == 3 || column == 4 || column == 6 || column == 7 || column == 8) {
+        // 可编辑的列：0=车型代码, 1=车型名称, 2=最大在库/台, 3=标准在库/台, 4=最小在库/台, 5=警戒在库/台, 7=ED线, 8=实托盘, 10=空托盘, 11=备用在库/台
+        // 注意：数量列（列6）和合计列（列9）不可编辑
+        if (column == 0 || column == 1 || column == 2 || column == 3 || column == 4 || column == 5 || column == 7 || column == 8 || column == 10 || column == 11) {
             QTableWidgetItem *codeItem = ui->tableWidget_warehouse->item(row, 0);
             QTableWidgetItem *nameItem = ui->tableWidget_warehouse->item(row, 1);
             QTableWidgetItem *maxStockItem = ui->tableWidget_warehouse->item(row, 2);
-            QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(row, 3);
-            QTableWidgetItem *standardStockItem = ui->tableWidget_warehouse->item(row, 4);
-            QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(row, 5);
-            QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(row, 6);
-            QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(row, 7);
-            QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(row, 8);
+            QTableWidgetItem *standardStockItem = ui->tableWidget_warehouse->item(row, 3);
+            QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(row, 4);
+            QTableWidgetItem *alertStockItem = ui->tableWidget_warehouse->item(row, 5);
+            QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(row, 6);
+            QTableWidgetItem *edLineItem = ui->tableWidget_warehouse->item(row, 7);
+            QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(row, 8);
+            QTableWidgetItem *totalItem = ui->tableWidget_warehouse->item(row, 9);
+            QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(row, 10);
+            QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(row, 11);
             
             if (codeItem && nameItem && maxStockItem && minStockItem && standardStockItem && 
-                quantityItem && fullTrayItem && emptyTrayItem && backupStockItem) {
+                alertStockItem && quantityItem && edLineItem && fullTrayItem && emptyTrayItem && backupStockItem) {
                 WarehouseArea warehouse;
                 warehouse.modelCode = codeItem->text();
                 warehouse.modelName = nameItem->text();
                 warehouse.maxStockPerUnit = maxStockItem->text().toInt();
                 warehouse.minStockPerUnit = minStockItem->text().toInt();
                 warehouse.standardStockPerUnit = standardStockItem->text().toInt();
+                warehouse.alertStockPerUnit = alertStockItem->text().toInt();
                 warehouse.quantity = quantityItem->text().toInt();
+                warehouse.edLineCount = edLineItem->text().toInt();
                 warehouse.fullTrayCount = fullTrayItem->text().toInt();
                 warehouse.emptyTrayCount = emptyTrayItem->text().toInt();
                 warehouse.backupStockPerUnit = backupStockItem->text().toInt();
                 
-                // 如果修改的是实托盘列（列6），根据实托盘数自动计算数量
-                if (column == 6) {
+                // 如果修改的是实托盘列（列8），根据实托盘数自动计算数量
+                if (column == 8) {
                     // 从车型管理获取绑定的数量
                     int quantityPerTray = 0;
                     QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
@@ -270,17 +276,24 @@ void MainWindow::setupConnections()
                                           .arg(warehouse.modelName).arg(warehouse.quantity);
                     }
                 } else {
-                    // 修改的是空托盘列，数量不变
+                    // 修改的是其他列，数量不变
                     warehouse.quantity = quantityItem->text().toInt();
                 }
                 
+                // 更新合计列（ED线 + 实托盘）
+                int totalCount = warehouse.edLineCount + warehouse.fullTrayCount;
+                if (totalItem) {
+                    totalItem->setText(QString::number(totalCount));
+                }
+                
                 saveWarehouseAreaToDatabase(warehouse);
-                qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 数量:%2, 实托盘:%3, 空托盘:%4")
+                qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 数量:%2, ED线:%3, 实托盘:%4, 空托盘:%5, 合计:%6")
                                .arg(warehouse.modelCode).arg(warehouse.quantity)
-                               .arg(warehouse.fullTrayCount).arg(warehouse.emptyTrayCount);
+                               .arg(warehouse.edLineCount).arg(warehouse.fullTrayCount)
+                               .arg(warehouse.emptyTrayCount).arg(totalCount);
                 
                 // 如果修改的是最大在库、最小在库或实托盘列，更新实托盘列的颜色
-                if (column == 2 || column == 3 || column == 6) {
+                if (column == 2 || column == 3 || column == 8) {
                     updateFullTrayItemColor(row);
                 }
             }
@@ -390,22 +403,38 @@ void MainWindow::setupTable()
     ui->tableWidget_warehouse->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tableWidget_warehouse->setSortingEnabled(false);  // 禁用排序，使用筛选功能
     
+    // 设置表格列数为12列（确保所有列都能显示）
+    ui->tableWidget_warehouse->setColumnCount(12);
+    
+    // 替换为自定义多级表头（需要在设置标签之前）
+    MultiHeaderView *multiHeader = new MultiHeaderView(Qt::Horizontal, ui->tableWidget_warehouse);
+    ui->tableWidget_warehouse->setHorizontalHeader(multiHeader);
+    
+    // 设置表头高度以容纳两级表头
+    multiHeader->setFixedHeight(50);
+    
     // 设置库区管理表头
     QStringList warehouseHeaders;
-    warehouseHeaders << "车型代码" << "车型名称" << "最大在库/台（3.5H）" << "最小在库/台（2.5H）" 
-                     << "标准在库/台（1.5H）" << "数量" << "实托盘（个）" << "空托盘（个）" << "备用在库/台";
+    warehouseHeaders << "车型代码" << "车型名称" << "最大在库/台（4H）" << "标准在库/台（3.5H）" 
+                     << "最小在库/台（2.5H）" << "警戒在库/台（0.5H）" << "数量" << "ED线" << "实托盘（个）" << "合计" << "空托盘（个）" << "备用在库/台";
     ui->tableWidget_warehouse->setHorizontalHeaderLabels(warehouseHeaders);
+    
+    // 设置父级表头：ED线、实托盘、合计（列7、8、9）的父级表头，数量列不在其中
+    multiHeader->setParentHeader(7, 3, "实际在库/台");
     
     // 设置库区表格列宽
     ui->tableWidget_warehouse->setColumnWidth(0, 150); // 车型代码
     ui->tableWidget_warehouse->setColumnWidth(1, 200); // 车型名称
-    ui->tableWidget_warehouse->setColumnWidth(2, 150); // 最大在库/台（3.5H）
-    ui->tableWidget_warehouse->setColumnWidth(3, 150); // 最小在库/台（2.5H）
-    ui->tableWidget_warehouse->setColumnWidth(4, 150); // 标准在库/台（1.5H）
-    ui->tableWidget_warehouse->setColumnWidth(5, 100); // 数量
-    ui->tableWidget_warehouse->setColumnWidth(6, 120); // 实托盘（个）
-    ui->tableWidget_warehouse->setColumnWidth(7, 120); // 空托盘（个）
-    ui->tableWidget_warehouse->setColumnWidth(8, 120); // 备用在库/台
+    ui->tableWidget_warehouse->setColumnWidth(2, 150); // 最大在库/台（4H）
+    ui->tableWidget_warehouse->setColumnWidth(3, 150); // 标准在库/台（3.5H）
+    ui->tableWidget_warehouse->setColumnWidth(4, 150); // 最小在库/台（2.5H）
+    ui->tableWidget_warehouse->setColumnWidth(5, 150); // 警戒在库/台（0.5H）
+    ui->tableWidget_warehouse->setColumnWidth(6, 100); // 数量
+    ui->tableWidget_warehouse->setColumnWidth(7, 100); // ED线
+    ui->tableWidget_warehouse->setColumnWidth(8, 120); // 实托盘（个）
+    ui->tableWidget_warehouse->setColumnWidth(9, 100); // 合计
+    ui->tableWidget_warehouse->setColumnWidth(10, 120); // 空托盘（个）
+    ui->tableWidget_warehouse->setColumnWidth(11, 120); // 备用在库/台
     
     // 初始化库区表格为不可编辑
     setWarehouseTableEditable(false);
@@ -1707,15 +1736,15 @@ void MainWindow::updateAllInterfacesForModelChange(const QString &oldName, const
                 warehouse.modelCode = modelCode;
                 warehouse.modelName = newName;
                 QTableWidgetItem *maxStockItem = ui->tableWidget_warehouse->item(i, 2);
-                QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(i, 3);
-                QTableWidgetItem *standardStockItem = ui->tableWidget_warehouse->item(i, 4);
-                QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 5);
-                QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(i, 6);
-                QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(i, 7);
-                QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(i, 8);
+                QTableWidgetItem *standardStockItem = ui->tableWidget_warehouse->item(i, 3);
+                QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(i, 4);
+                QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 6);
+                QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(i, 8);
+                QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(i, 10);
+                QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(i, 11);
                 warehouse.maxStockPerUnit = maxStockItem ? maxStockItem->text().toInt() : 0;
-                warehouse.minStockPerUnit = minStockItem ? minStockItem->text().toInt() : 0;
                 warehouse.standardStockPerUnit = standardStockItem ? standardStockItem->text().toInt() : 0;
+                warehouse.minStockPerUnit = minStockItem ? minStockItem->text().toInt() : 0;
                 warehouse.quantity = quantityItem ? quantityItem->text().toInt() : 0;
                 warehouse.fullTrayCount = fullTrayItem ? fullTrayItem->text().toInt() : 0;
                 warehouse.emptyTrayCount = emptyTrayItem ? emptyTrayItem->text().toInt() : 0;
@@ -1905,15 +1934,15 @@ void MainWindow::onModelUpdated(const ModelManager::ModelInfo &model)
                 warehouse.modelCode = model.code;
                 warehouse.modelName = model.name;
                 QTableWidgetItem *maxStockItem = ui->tableWidget_warehouse->item(i, 2);
-                QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(i, 3);
-                QTableWidgetItem *standardStockItem = ui->tableWidget_warehouse->item(i, 4);
-                QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 5);
-                QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(i, 6);
-                QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(i, 7);
-                QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(i, 8);
+                QTableWidgetItem *standardStockItem = ui->tableWidget_warehouse->item(i, 3);
+                QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(i, 4);
+                QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 6);
+                QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(i, 8);
+                QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(i, 10);
+                QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(i, 11);
                 warehouse.maxStockPerUnit = maxStockItem ? maxStockItem->text().toInt() : 0;
-                warehouse.minStockPerUnit = minStockItem ? minStockItem->text().toInt() : 0;
                 warehouse.standardStockPerUnit = standardStockItem ? standardStockItem->text().toInt() : 0;
+                warehouse.minStockPerUnit = minStockItem ? minStockItem->text().toInt() : 0;
                 warehouse.quantity = quantityItem ? quantityItem->text().toInt() : 0;
                 warehouse.fullTrayCount = fullTrayItem ? fullTrayItem->text().toInt() : 0;
                 warehouse.emptyTrayCount = emptyTrayItem ? emptyTrayItem->text().toInt() : 0;
@@ -2938,6 +2967,9 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
                     ui->ed3LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
                     qCInfo(logED2) << QString("ED2和ED3可视化界面已更新 - 车型:%1, 数量:%2, 颜色:%3")
                                    .arg(modelInfo.name).arg(modelInfo.quantity).arg(modelInfo.color);
+                    
+                    // 更新库区管理：ED线+1（每个ED线进入一次）
+                    updateWarehouseOnEntry(modelInfo.name);
                     
                     // 保存位置数据到数据库
                     savePositionDataToDatabase();
@@ -4189,13 +4221,25 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
     int row = ui->tableWidget_warehouse->rowCount();
     ui->tableWidget_warehouse->insertRow(row);
     
-    // 车型代码
-    ui->tableWidget_warehouse->setItem(row, 0, new QTableWidgetItem(warehouse.modelCode));
+    // 车型代码 - 根据编辑权限设置是否可编辑
+    QTableWidgetItem *codeItem = new QTableWidgetItem(warehouse.modelCode);
+    if (m_warehouseEditEnabled) {
+        codeItem->setFlags(codeItem->flags() | Qt::ItemIsEditable);
+    } else {
+        codeItem->setFlags(codeItem->flags() & ~Qt::ItemIsEditable);
+    }
+    ui->tableWidget_warehouse->setItem(row, 0, codeItem);
     
-    // 车型名称
-    ui->tableWidget_warehouse->setItem(row, 1, new QTableWidgetItem(warehouse.modelName));
+    // 车型名称 - 根据编辑权限设置是否可编辑
+    QTableWidgetItem *nameItem = new QTableWidgetItem(warehouse.modelName);
+    if (m_warehouseEditEnabled) {
+        nameItem->setFlags(nameItem->flags() | Qt::ItemIsEditable);
+    } else {
+        nameItem->setFlags(nameItem->flags() & ~Qt::ItemIsEditable);
+    }
+    ui->tableWidget_warehouse->setItem(row, 1, nameItem);
     
-    // 最大在库/台（3.5H）- 根据编辑权限设置是否可编辑
+    // 最大在库/台（4H）- 根据编辑权限设置是否可编辑
     QTableWidgetItem *maxStockItem = new QTableWidgetItem(QString::number(warehouse.maxStockPerUnit));
     if (m_warehouseEditEnabled) {
         maxStockItem->setFlags(maxStockItem->flags() | Qt::ItemIsEditable);
@@ -4204,6 +4248,15 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
     }
     ui->tableWidget_warehouse->setItem(row, 2, maxStockItem);
     
+    // 标准在库/台（3.5H）- 根据编辑权限设置是否可编辑
+    QTableWidgetItem *standardStockItem = new QTableWidgetItem(QString::number(warehouse.standardStockPerUnit));
+    if (m_warehouseEditEnabled) {
+        standardStockItem->setFlags(standardStockItem->flags() | Qt::ItemIsEditable);
+    } else {
+        standardStockItem->setFlags(standardStockItem->flags() & ~Qt::ItemIsEditable);
+    }
+    ui->tableWidget_warehouse->setItem(row, 3, standardStockItem);
+    
     // 最小在库/台（2.5H）- 根据编辑权限设置是否可编辑
     QTableWidgetItem *minStockItem = new QTableWidgetItem(QString::number(warehouse.minStockPerUnit));
     if (m_warehouseEditEnabled) {
@@ -4211,21 +4264,30 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
     } else {
         minStockItem->setFlags(minStockItem->flags() & ~Qt::ItemIsEditable);
     }
-    ui->tableWidget_warehouse->setItem(row, 3, minStockItem);
+    ui->tableWidget_warehouse->setItem(row, 4, minStockItem);
     
-    // 标准在库/台（1.5H）- 根据编辑权限设置是否可编辑
-    QTableWidgetItem *standardStockItem = new QTableWidgetItem(QString::number(warehouse.standardStockPerUnit));
+    // 警戒在库/台（0.5H）- 根据编辑权限设置是否可编辑
+    QTableWidgetItem *alertStockItem = new QTableWidgetItem(QString::number(warehouse.alertStockPerUnit));
     if (m_warehouseEditEnabled) {
-        standardStockItem->setFlags(standardStockItem->flags() | Qt::ItemIsEditable);
+        alertStockItem->setFlags(alertStockItem->flags() | Qt::ItemIsEditable);
     } else {
-        standardStockItem->setFlags(standardStockItem->flags() & ~Qt::ItemIsEditable);
+        alertStockItem->setFlags(alertStockItem->flags() & ~Qt::ItemIsEditable);
     }
-    ui->tableWidget_warehouse->setItem(row, 4, standardStockItem);
+    ui->tableWidget_warehouse->setItem(row, 5, alertStockItem);
     
     // 数量 - 始终不可编辑，会根据实托盘数自动计算
     QTableWidgetItem *quantityItem = new QTableWidgetItem(QString::number(warehouse.quantity));
     quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
-    ui->tableWidget_warehouse->setItem(row, 5, quantityItem);
+    ui->tableWidget_warehouse->setItem(row, 6, quantityItem);
+    
+    // ED线 - 根据编辑权限设置是否可编辑
+    QTableWidgetItem *edLineItem = new QTableWidgetItem(QString::number(warehouse.edLineCount));
+    if (m_warehouseEditEnabled) {
+        edLineItem->setFlags(edLineItem->flags() | Qt::ItemIsEditable);
+    } else {
+        edLineItem->setFlags(edLineItem->flags() & ~Qt::ItemIsEditable);
+    }
+    ui->tableWidget_warehouse->setItem(row, 7, edLineItem);
     
     // 实托盘（个）- 根据编辑权限设置是否可编辑
     QTableWidgetItem *fullTrayItem = new QTableWidgetItem(QString::number(warehouse.fullTrayCount));
@@ -4234,7 +4296,13 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
     } else {
         fullTrayItem->setFlags(fullTrayItem->flags() & ~Qt::ItemIsEditable);
     }
-    ui->tableWidget_warehouse->setItem(row, 6, fullTrayItem);
+    ui->tableWidget_warehouse->setItem(row, 8, fullTrayItem);
+    
+    // 合计 - 始终不可编辑，计算值 = ED线 + 实托盘
+    int totalCount = warehouse.edLineCount + warehouse.fullTrayCount;
+    QTableWidgetItem *totalItem = new QTableWidgetItem(QString::number(totalCount));
+    totalItem->setFlags(totalItem->flags() & ~Qt::ItemIsEditable);
+    ui->tableWidget_warehouse->setItem(row, 9, totalItem);
     
     // 空托盘（个）- 根据编辑权限设置是否可编辑
     QTableWidgetItem *emptyTrayItem = new QTableWidgetItem(QString::number(warehouse.emptyTrayCount));
@@ -4243,7 +4311,7 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
     } else {
         emptyTrayItem->setFlags(emptyTrayItem->flags() & ~Qt::ItemIsEditable);
     }
-    ui->tableWidget_warehouse->setItem(row, 7, emptyTrayItem);
+    ui->tableWidget_warehouse->setItem(row, 10, emptyTrayItem);
     
     // 备用在库/台 - 根据编辑权限设置是否可编辑
     QTableWidgetItem *backupStockItem = new QTableWidgetItem(QString::number(warehouse.backupStockPerUnit));
@@ -4252,7 +4320,7 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
     } else {
         backupStockItem->setFlags(backupStockItem->flags() & ~Qt::ItemIsEditable);
     }
-    ui->tableWidget_warehouse->setItem(row, 8, backupStockItem);
+    ui->tableWidget_warehouse->setItem(row, 11, backupStockItem);
     
     // 更新实托盘列的颜色
     updateFullTrayItemColor(row);
@@ -4304,8 +4372,19 @@ void MainWindow::updateWarehouseTableRow(const WarehouseArea &warehouse)
                 }
                 ui->tableWidget_warehouse->setItem(i, 2, maxStockItem);
             }
+            // 更新标准在库/台
+            QTableWidgetItem *standardStockItem = ui->tableWidget_warehouse->item(i, 3);
+            if (standardStockItem) {
+                standardStockItem->setText(QString::number(warehouse.standardStockPerUnit));
+            } else {
+                standardStockItem = new QTableWidgetItem(QString::number(warehouse.standardStockPerUnit));
+                if (m_warehouseEditEnabled) {
+                    standardStockItem->setFlags(standardStockItem->flags() | Qt::ItemIsEditable);
+                }
+                ui->tableWidget_warehouse->setItem(i, 3, standardStockItem);
+            }
             // 更新最小在库/台
-            QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(i, 3);
+            QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(i, 4);
             if (minStockItem) {
                 minStockItem->setText(QString::number(warehouse.minStockPerUnit));
             } else {
@@ -4313,10 +4392,8 @@ void MainWindow::updateWarehouseTableRow(const WarehouseArea &warehouse)
                 if (m_warehouseEditEnabled) {
                     minStockItem->setFlags(minStockItem->flags() | Qt::ItemIsEditable);
                 }
-                ui->tableWidget_warehouse->setItem(i, 3, minStockItem);
+                ui->tableWidget_warehouse->setItem(i, 4, minStockItem);
             }
-            // 更新标准在库/台
-            QTableWidgetItem *standardStockItem = ui->tableWidget_warehouse->item(i, 4);
             if (standardStockItem) {
                 standardStockItem->setText(QString::number(warehouse.standardStockPerUnit));
             } else {
@@ -4326,28 +4403,68 @@ void MainWindow::updateWarehouseTableRow(const WarehouseArea &warehouse)
                 }
                 ui->tableWidget_warehouse->setItem(i, 4, standardStockItem);
             }
+            // 更新警戒在库/台
+            QTableWidgetItem *alertStockItem = ui->tableWidget_warehouse->item(i, 5);
+            if (alertStockItem) {
+                alertStockItem->setText(QString::number(warehouse.alertStockPerUnit));
+            } else {
+                alertStockItem = new QTableWidgetItem(QString::number(warehouse.alertStockPerUnit));
+                if (m_warehouseEditEnabled) {
+                    alertStockItem->setFlags(alertStockItem->flags() | Qt::ItemIsEditable);
+                }
+                ui->tableWidget_warehouse->setItem(i, 5, alertStockItem);
+            }
             // 更新数量（确保不可编辑）
-            QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 5);
+            QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 6);
             if (quantityItem) {
                 quantityItem->setText(QString::number(warehouse.quantity));
                 quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
             } else {
                 quantityItem = new QTableWidgetItem(QString::number(warehouse.quantity));
                 quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
-                ui->tableWidget_warehouse->setItem(i, 5, quantityItem);
+                ui->tableWidget_warehouse->setItem(i, 6, quantityItem);
+            }
+            // 更新ED线数量
+            QTableWidgetItem *edLineItem = ui->tableWidget_warehouse->item(i, 7);
+            if (edLineItem) {
+                edLineItem->setText(QString::number(warehouse.edLineCount));
+                // 根据编辑权限设置是否可编辑
+                if (m_warehouseEditEnabled) {
+                    edLineItem->setFlags(edLineItem->flags() | Qt::ItemIsEditable);
+                } else {
+                    edLineItem->setFlags(edLineItem->flags() & ~Qt::ItemIsEditable);
+                }
+            } else {
+                edLineItem = new QTableWidgetItem(QString::number(warehouse.edLineCount));
+                if (m_warehouseEditEnabled) {
+                    edLineItem->setFlags(edLineItem->flags() | Qt::ItemIsEditable);
+                } else {
+                    edLineItem->setFlags(edLineItem->flags() & ~Qt::ItemIsEditable);
+                }
+                ui->tableWidget_warehouse->setItem(i, 7, edLineItem);
             }
             // 更新实托盘数量
-            QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(i, 6);
+            QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(i, 8);
             if (fullTrayItem) {
                 fullTrayItem->setText(QString::number(warehouse.fullTrayCount));
             }
+            // 更新合计列（ED线 + 实托盘）
+            int totalCount = warehouse.edLineCount + warehouse.fullTrayCount;
+            QTableWidgetItem *totalItem = ui->tableWidget_warehouse->item(i, 9);
+            if (totalItem) {
+                totalItem->setText(QString::number(totalCount));
+            } else {
+                totalItem = new QTableWidgetItem(QString::number(totalCount));
+                totalItem->setFlags(totalItem->flags() & ~Qt::ItemIsEditable);
+                ui->tableWidget_warehouse->setItem(i, 9, totalItem);
+            }
             // 更新空托盘数量
-            QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(i, 7);
+            QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(i, 10);
             if (emptyTrayItem) {
                 emptyTrayItem->setText(QString::number(warehouse.emptyTrayCount));
             }
             // 更新备用在库/台
-            QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(i, 8);
+            QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(i, 11);
             if (backupStockItem) {
                 backupStockItem->setText(QString::number(warehouse.backupStockPerUnit));
             } else {
@@ -4355,7 +4472,7 @@ void MainWindow::updateWarehouseTableRow(const WarehouseArea &warehouse)
                 if (m_warehouseEditEnabled) {
                     backupStockItem->setFlags(backupStockItem->flags() | Qt::ItemIsEditable);
                 }
-                ui->tableWidget_warehouse->setItem(i, 8, backupStockItem);
+                ui->tableWidget_warehouse->setItem(i, 11, backupStockItem);
             }
             
             // 更新实托盘列的颜色
@@ -4408,15 +4525,16 @@ void MainWindow::loadWarehouseAreasFromDatabase()
 
 void MainWindow::updateFullTrayItemColor(int row)
 {
-    // 获取实托盘列（列6）的item
-    QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(row, 6);
+    // 获取实托盘列（列8）的item
+    QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(row, 8);
     if (!fullTrayItem) {
         return;
     }
     
-    // 获取最大在库/台（列2）和最小在库/台（列3）的值
+    // 获取最大在库/台（列2）、最小在库/台（列4）和警戒在库/台（列5）的值
     QTableWidgetItem *maxStockItem = ui->tableWidget_warehouse->item(row, 2);
-    QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(row, 3);
+    QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(row, 4);
+    QTableWidgetItem *alertStockItem = ui->tableWidget_warehouse->item(row, 5);
     
     if (!maxStockItem || !minStockItem) {
         // 如果最大或最小在库为空，恢复默认颜色
@@ -4428,20 +4546,22 @@ void MainWindow::updateFullTrayItemColor(int row)
     int fullTrayCount = fullTrayItem->text().toInt();
     int maxStockPerUnit = maxStockItem->text().toInt();
     int minStockPerUnit = minStockItem->text().toInt();
+    int alertStockPerUnit = alertStockItem ? alertStockItem->text().toInt() : 0;
     
-    // 根据实托盘数量与最大/最小在库比较来设置颜色
-    // 优先级：超过最大在库 > 少于最小在库 > 正常范围
+    // 根据实托盘数量与最大/最小/警戒在库比较来设置颜色
+    // 优先级：超过最大在库 > 少于最小在库或少于警戒在库 > 正常范围
     bool needColor = false;
     
     if (maxStockPerUnit > 0 && fullTrayCount > maxStockPerUnit) {
-        // 超过最大在库，设置为红色背景，白色文字
-        fullTrayItem->setBackground(QColor("#ff6b6b"));
-        fullTrayItem->setForeground(QColor("white"));
-        needColor = true;
-    } else if (minStockPerUnit > 0 && fullTrayCount < minStockPerUnit) {
-        // 少于最小在库，设置为黄色背景，黑色文字
+        // 超过最大在库，设置为黄色背景，黑色文字
         fullTrayItem->setBackground(QColor("#ffd93d"));
         fullTrayItem->setForeground(QColor("black"));
+        needColor = true;
+    } else if ((minStockPerUnit > 0 && fullTrayCount < minStockPerUnit) || 
+               (alertStockPerUnit > 0 && fullTrayCount < alertStockPerUnit)) {
+        // 少于最小在库或少于警戒在库，设置为红色背景，白色文字
+        fullTrayItem->setBackground(QColor("#ff6b6b"));
+        fullTrayItem->setForeground(QColor("white"));
         needColor = true;
     }
     
@@ -4503,14 +4623,82 @@ void MainWindow::updateWarehouseOnExit(const QString &modelName, int trayCount)
     // 2. 实托盘 +1（每个托盘）
     warehouse.fullTrayCount += trayCount;
     
-    // 3. 空托盘数量不变（不需要修改）
+    // 3. ED线 -1（每个托盘）
+    if (warehouse.edLineCount >= trayCount) {
+        warehouse.edLineCount -= trayCount;
+    } else {
+        qCWarning(logData) << QString("ED线数量不足，当前:%1, 需要减少:%2").arg(warehouse.edLineCount).arg(trayCount);
+        warehouse.edLineCount = 0;
+    }
+    
+    // 4. 空托盘数量不变（不需要修改）
     
     // 保存到数据库
     if (m_database->saveWarehouseArea(warehouse)) {
-        qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 车型名称:%2, 数量:%3(+%4), 实托盘:%5(+%6)")
+        qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 车型名称:%2, 数量:%3(+%4), 实托盘:%5(+%6), ED线:%7(-%8)")
                         .arg(warehouse.modelCode).arg(warehouse.modelName)
                         .arg(warehouse.quantity).arg(trayCount * quantityPerTray)
-                        .arg(warehouse.fullTrayCount).arg(trayCount);
+                        .arg(warehouse.fullTrayCount).arg(trayCount)
+                        .arg(warehouse.edLineCount).arg(trayCount);
+        
+        // 更新表格显示
+        updateWarehouseTableRow(warehouse);
+    } else {
+        qCWarning(logData) << "库区数据更新失败";
+    }
+}
+
+void MainWindow::updateWarehouseOnEntry(const QString &modelName)
+{
+    qCInfo(logData) << QString("ED进入 - 更新库区数据 - 车型:%1").arg(modelName);
+    
+    // 从车型管理获取车型代码
+    QString modelCode = "";
+    
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    for (const auto &model : models) {
+        if (model.name == modelName) {
+            modelCode = model.code;
+            break;
+        }
+    }
+    
+    if (modelCode.isEmpty()) {
+        qCWarning(logData) << QString("未找到车型:%1的代码，无法更新库区数据").arg(modelName);
+        return;
+    }
+    
+    // 从数据库加载库区数据
+    QList<WarehouseArea> warehouses = m_database->loadWarehouseAreas();
+    WarehouseArea warehouse;
+    bool found = false;
+    
+    for (const WarehouseArea &wh : warehouses) {
+        if (wh.modelCode == modelCode) {
+            warehouse = wh;
+            found = true;
+            break;
+        }
+    }
+    
+    if (!found) {
+        // 如果库区中没有该车型，创建一个新的记录
+        warehouse.modelCode = modelCode;
+        warehouse.modelName = modelName;
+        warehouse.quantity = 0;
+        warehouse.fullTrayCount = 0;
+        warehouse.emptyTrayCount = 0;
+        warehouse.edLineCount = 0;
+    }
+    
+    // 更新库区数据：ED线 +1
+    warehouse.edLineCount += 1;
+    
+    // 保存到数据库
+    if (m_database->saveWarehouseArea(warehouse)) {
+        qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 车型名称:%2, ED线:%3(+1)")
+                        .arg(warehouse.modelCode).arg(warehouse.modelName)
+                        .arg(warehouse.edLineCount);
         
         // 更新表格显示
         updateWarehouseTableRow(warehouse);
@@ -4830,9 +5018,29 @@ void MainWindow::setWarehouseTableEditable(bool editable)
     m_warehouseEditEnabled = editable;
     
     // 设置表格的可编辑列的编辑权限
-    // 可编辑列：2=最大在库/台, 3=最小在库/台, 4=标准在库/台, 6=实托盘, 7=空托盘, 8=备用在库/台
-    // 注意：数量列（列5）不可编辑，会根据实托盘数自动计算
+    // 可编辑列：0=车型代码, 1=车型名称, 2=最大在库/台, 3=标准在库/台, 4=最小在库/台, 5=警戒在库/台, 7=ED线, 8=实托盘, 10=空托盘, 11=备用在库/台
+    // 注意：数量列（列6）、合计（列9）始终不可编辑
     for (int row = 0; row < ui->tableWidget_warehouse->rowCount(); ++row) {
+        // 车型代码（列0）
+        QTableWidgetItem *codeItem = ui->tableWidget_warehouse->item(row, 0);
+        if (codeItem) {
+            if (editable) {
+                codeItem->setFlags(codeItem->flags() | Qt::ItemIsEditable);
+            } else {
+                codeItem->setFlags(codeItem->flags() & ~Qt::ItemIsEditable);
+            }
+        }
+        
+        // 车型名称（列1）
+        QTableWidgetItem *nameItem = ui->tableWidget_warehouse->item(row, 1);
+        if (nameItem) {
+            if (editable) {
+                nameItem->setFlags(nameItem->flags() | Qt::ItemIsEditable);
+            } else {
+                nameItem->setFlags(nameItem->flags() & ~Qt::ItemIsEditable);
+            }
+        }
+        
         // 最大在库/台（列2）
         QTableWidgetItem *maxStockItem = ui->tableWidget_warehouse->item(row, 2);
         if (maxStockItem) {
@@ -4843,18 +5051,8 @@ void MainWindow::setWarehouseTableEditable(bool editable)
             }
         }
         
-        // 最小在库/台（列3）
-        QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(row, 3);
-        if (minStockItem) {
-            if (editable) {
-                minStockItem->setFlags(minStockItem->flags() | Qt::ItemIsEditable);
-            } else {
-                minStockItem->setFlags(minStockItem->flags() & ~Qt::ItemIsEditable);
-            }
-        }
-        
-        // 标准在库/台（列4）
-        QTableWidgetItem *standardStockItem = ui->tableWidget_warehouse->item(row, 4);
+        // 标准在库/台（列3）
+        QTableWidgetItem *standardStockItem = ui->tableWidget_warehouse->item(row, 3);
         if (standardStockItem) {
             if (editable) {
                 standardStockItem->setFlags(standardStockItem->flags() | Qt::ItemIsEditable);
@@ -4863,14 +5061,44 @@ void MainWindow::setWarehouseTableEditable(bool editable)
             }
         }
         
-        // 数量列（列5）- 始终不可编辑
-        QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(row, 5);
+        // 最小在库/台（列4）
+        QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(row, 4);
+        if (minStockItem) {
+            if (editable) {
+                minStockItem->setFlags(minStockItem->flags() | Qt::ItemIsEditable);
+            } else {
+                minStockItem->setFlags(minStockItem->flags() & ~Qt::ItemIsEditable);
+            }
+        }
+        
+        // 警戒在库/台（列5）
+        QTableWidgetItem *alertStockItem = ui->tableWidget_warehouse->item(row, 5);
+        if (alertStockItem) {
+            if (editable) {
+                alertStockItem->setFlags(alertStockItem->flags() | Qt::ItemIsEditable);
+            } else {
+                alertStockItem->setFlags(alertStockItem->flags() & ~Qt::ItemIsEditable);
+            }
+        }
+        
+        // 数量列（列6）- 始终不可编辑
+        QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(row, 6);
         if (quantityItem) {
             quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
         }
         
-        // 实托盘列（列6）
-        QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(row, 6);
+        // ED线（列7）
+        QTableWidgetItem *edLineItem = ui->tableWidget_warehouse->item(row, 7);
+        if (edLineItem) {
+            if (editable) {
+                edLineItem->setFlags(edLineItem->flags() | Qt::ItemIsEditable);
+            } else {
+                edLineItem->setFlags(edLineItem->flags() & ~Qt::ItemIsEditable);
+            }
+        }
+        
+        // 实托盘列（列8）
+        QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(row, 8);
         if (fullTrayItem) {
             if (editable) {
                 fullTrayItem->setFlags(fullTrayItem->flags() | Qt::ItemIsEditable);
@@ -4879,8 +5107,14 @@ void MainWindow::setWarehouseTableEditable(bool editable)
             }
         }
         
-        // 空托盘列（列7）
-        QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(row, 7);
+        // 合计列（列9）- 始终不可编辑
+        QTableWidgetItem *totalItem = ui->tableWidget_warehouse->item(row, 9);
+        if (totalItem) {
+            totalItem->setFlags(totalItem->flags() & ~Qt::ItemIsEditable);
+        }
+        
+        // 空托盘列（列10）
+        QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(row, 10);
         if (emptyTrayItem) {
             if (editable) {
                 emptyTrayItem->setFlags(emptyTrayItem->flags() | Qt::ItemIsEditable);
@@ -4889,8 +5123,8 @@ void MainWindow::setWarehouseTableEditable(bool editable)
             }
         }
         
-        // 备用在库/台（列8）
-        QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(row, 8);
+        // 备用在库/台（列11）
+        QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(row, 11);
         if (backupStockItem) {
             if (editable) {
                 backupStockItem->setFlags(backupStockItem->flags() | Qt::ItemIsEditable);
@@ -5752,6 +5986,8 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                     
                     // 更新可视化界面（进入会导致托盘往前移动）
                     ui->ed2LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
+                    // 更新库区管理：ED线+1
+                    updateWarehouseOnEntry(modelInfo.name);
                     savePositionDataToDatabase();
                     checkAndRemoveAbnormalExit("ED2");
                     
@@ -5786,6 +6022,8 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                     
                     // 更新可视化界面
                     ui->ed2LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
+                    // 更新库区管理：ED线+1
+                    updateWarehouseOnEntry(modelInfo.name);
                     savePositionDataToDatabase();
                     checkAndRemoveAbnormalExit("ED2");
                     
@@ -5947,6 +6185,8 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                     
                     // 更新可视化界面
                     ui->ed3LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
+                    // 更新库区管理：ED线+1
+                    updateWarehouseOnEntry(modelInfo.name);
                     saveED3PositionDataToDatabase();
                     checkAndRemoveAbnormalExit("ED3");
                     

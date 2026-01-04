@@ -303,7 +303,12 @@
              </column>
              <column>
               <property name="text">
-               <string>最大在库/台（3.5H）</string>
+               <string>最大在库/台（4H）</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
+               <string>标准在库/台（3.5H）</string>
               </property>
              </column>
              <column>
@@ -313,7 +318,7 @@
              </column>
              <column>
               <property name="text">
-               <string>标准在库/台（1.5H）</string>
+               <string>警戒在库/台（0.5H）</string>
               </property>
              </column>
              <column>
