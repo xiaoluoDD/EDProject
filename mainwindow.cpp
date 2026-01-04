@@ -34,6 +34,7 @@ MainWindow::MainWindow(QWidget *parent)
     , m_totalRecordsED3(0)
     , m_isLoadingData(false)
     , m_warehouseEditEnabled(false)
+    , m_modelEditEnabled(false)
     , m_tcpConnected(false)
     , m_serverTcpConnected(false)
     , m_pickupIsDayShift(true)  // 默认白班
@@ -185,6 +186,8 @@ void MainWindow::setupConnections()
     connect(ui->pushButton_add_model, &QPushButton::clicked, this, &MainWindow::onAddModel);
     connect(ui->pushButton_clear_models, &QPushButton::clicked, this, &MainWindow::onClearModels);
     connect(ui->pushButton_refresh, &QPushButton::clicked, this, &MainWindow::updateModelComboBox);
+    connect(ui->pushButton_edit_models, &QPushButton::toggled, this, &MainWindow::onEditModelsToggled);
+    connect(ui->tableWidget_models, &QTableWidget::cellChanged, this, &MainWindow::onModelCellChanged);
     connect(m_modelManager, &ModelManager::modelAdded, this, &MainWindow::onModelAdded);
     connect(m_modelManager, &ModelManager::modelRemoved, this, &MainWindow::onModelRemoved);
     connect(m_modelManager, &ModelManager::modelUpdated, this, &MainWindow::onModelUpdated);
@@ -357,6 +360,7 @@ void MainWindow::setupTable()
     ui->tableWidget_models->setAlternatingRowColors(true);
     ui->tableWidget_models->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tableWidget_models->setSortingEnabled(false);  // 禁用排序，使用筛选功能
+    ui->tableWidget_models->setEditTriggers(QAbstractItemView::NoEditTriggers);  // 默认不可编辑
     
     // 设置车型管理表头
     QStringList modelHeaders;
@@ -1481,6 +1485,254 @@ void MainWindow::onClearModels()
         qCInfo(logData) << "车型删除完成";
     } else {
         qCInfo(logData) << "用户取消删除操作";
+    }
+}
+
+void MainWindow::onEditModelsToggled(bool checked)
+{
+    m_modelEditEnabled = checked;
+    
+    if (checked) {
+        // 启用编辑模式
+        ui->tableWidget_models->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::SelectedClicked);
+        ui->pushButton_edit_models->setText("完成修改");
+        qCInfo(logData) << "车型管理表格已启用编辑模式";
+    } else {
+        // 禁用编辑模式
+        ui->tableWidget_models->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        ui->pushButton_edit_models->setText("修改车型");
+        qCInfo(logData) << "车型管理表格已禁用编辑模式";
+    }
+}
+
+void MainWindow::onModelCellChanged(int row, int column)
+{
+    // 只有在编辑模式下才处理
+    if (!m_modelEditEnabled) {
+        return;
+    }
+    
+    QTableWidgetItem *item = ui->tableWidget_models->item(row, column);
+    if (!item) {
+        return;
+    }
+    
+    // 获取车型代码（第0列）
+    QTableWidgetItem *codeItem = ui->tableWidget_models->item(row, 0);
+    if (!codeItem) {
+        return;
+    }
+    
+    QString modelCode = codeItem->text().trimmed();
+    if (modelCode.isEmpty()) {
+        return;
+    }
+    
+    // 获取原始车型信息
+    ModelManager::ModelInfo oldModel = m_modelManager->getModelInfo(modelCode);
+    if (oldModel.code.isEmpty()) {
+        qCWarning(logData) << QString("未找到车型代码:%1的信息").arg(modelCode);
+        return;
+    }
+    
+    QString oldName = oldModel.name;
+    int oldQuantity = oldModel.quantity;
+    
+    // 获取新的值
+    QString newName = oldName;
+    int newQuantity = oldQuantity;
+    
+    if (column == 1) {
+        // 车型名称列
+        newName = item->text().trimmed();
+        if (newName.isEmpty()) {
+            QMessageBox::warning(this, "警告", "车型名称不能为空！");
+            item->setText(oldName);
+            return;
+        }
+    } else if (column == 2) {
+        // 数量列
+        bool ok;
+        newQuantity = item->text().toInt(&ok);
+        if (!ok || newQuantity < 1) {
+            QMessageBox::warning(this, "警告", "数量必须是大于0的整数！");
+            item->setText(QString::number(oldQuantity));
+            return;
+        }
+    } else if (column == 0) {
+        // 车型代码列不允许修改
+        QMessageBox::warning(this, "警告", "车型代码不能修改！");
+        item->setText(modelCode);
+        return;
+    }
+    
+    // 如果值没有变化，不处理
+    if (newName == oldName && newQuantity == oldQuantity) {
+        return;
+    }
+    
+    qCInfo(logData) << QString("车型表格单元格变化 - 行:%1, 列:%2, 代码:%3, 旧名称:%4, 新名称:%5, 旧数量:%6, 新数量:%7")
+                    .arg(row).arg(column).arg(modelCode).arg(oldName).arg(newName).arg(oldQuantity).arg(newQuantity);
+    
+    // 更新ModelManager
+    ModelManager::ModelInfo updatedModel;
+    updatedModel.code = modelCode;
+    updatedModel.name = newName;
+    updatedModel.quantity = newQuantity;
+    updatedModel.color = oldModel.color;  // 保持颜色不变
+    
+    if (m_modelManager->updateModel(modelCode, updatedModel)) {
+        // 保存到数据库
+        saveModelInfoToDatabase(updatedModel);
+        
+        // 更新所有相关界面
+        updateAllInterfacesForModelChange(oldName, newName, modelCode, oldQuantity, newQuantity);
+        
+        qCInfo(logData) << QString("车型已更新 - 代码:%1, 名称:%2->%3, 数量:%4->%5")
+                        .arg(modelCode).arg(oldName).arg(newName).arg(oldQuantity).arg(newQuantity);
+    } else {
+        qCWarning(logData) << "车型更新失败";
+        QMessageBox::warning(this, "错误", "车型更新失败！");
+        // 恢复原值
+        if (column == 1) {
+            item->setText(oldName);
+        } else if (column == 2) {
+            item->setText(QString::number(oldQuantity));
+        }
+    }
+}
+
+void MainWindow::updateAllInterfacesForModelChange(const QString &oldName, const QString &newName, 
+                                                   const QString &modelCode, int oldQuantity, int newQuantity)
+{
+    // 1. 更新库区管理界面（onModelUpdated已经处理了，但我们需要确保更新）
+    for (int i = 0; i < ui->tableWidget_warehouse->rowCount(); ++i) {
+        QTableWidgetItem *codeItem = ui->tableWidget_warehouse->item(i, 0);
+        if (codeItem && codeItem->text() == modelCode) {
+            QTableWidgetItem *nameItem = ui->tableWidget_warehouse->item(i, 1);
+            if (nameItem) {
+                nameItem->setText(newName);
+                
+                // 更新数据库
+                WarehouseArea warehouse;
+                warehouse.modelCode = modelCode;
+                warehouse.modelName = newName;
+                QTableWidgetItem *maxStockItem = ui->tableWidget_warehouse->item(i, 2);
+                QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(i, 3);
+                QTableWidgetItem *standardStockItem = ui->tableWidget_warehouse->item(i, 4);
+                QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 5);
+                QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(i, 6);
+                QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(i, 7);
+                QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(i, 8);
+                warehouse.maxStockPerUnit = maxStockItem ? maxStockItem->text().toInt() : 0;
+                warehouse.minStockPerUnit = minStockItem ? minStockItem->text().toInt() : 0;
+                warehouse.standardStockPerUnit = standardStockItem ? standardStockItem->text().toInt() : 0;
+                warehouse.quantity = quantityItem ? quantityItem->text().toInt() : 0;
+                warehouse.fullTrayCount = fullTrayItem ? fullTrayItem->text().toInt() : 0;
+                warehouse.emptyTrayCount = emptyTrayItem ? emptyTrayItem->text().toInt() : 0;
+                warehouse.backupStockPerUnit = backupStockItem ? backupStockItem->text().toInt() : 0;
+                saveWarehouseAreaToDatabase(warehouse);
+            }
+            break;
+        }
+    }
+    
+    // 2. 更新ED2可视化界面 - 更新所有使用该车型的位置
+    QList<PositionData> ed2Positions = m_database->loadPositionData("ED2");
+    for (const PositionData &pos : ed2Positions) {
+        if (pos.modelType == oldName) {
+            // 获取新车型信息
+            ModelManager::ModelInfo newModelInfo = m_modelManager->getModelInfo(modelCode);
+            if (!newModelInfo.code.isEmpty()) {
+                ui->ed2LineWidget->updatePositionData(pos.position, newName, newModelInfo.quantity, newModelInfo.color, pos.status);
+                
+                // 更新数据库
+                PositionData updatedData = pos;
+                updatedData.modelType = newName;
+                updatedData.quantity = newModelInfo.quantity;
+                updatedData.color = newModelInfo.color;
+                m_database->savePositionData(updatedData, pos.position, "ED2");
+            }
+        }
+    }
+    
+    // 3. 更新ED3可视化界面 - 更新所有使用该车型的位置
+    QList<PositionData> ed3Positions = m_database->loadPositionData("ED3");
+    for (const PositionData &pos : ed3Positions) {
+        if (pos.modelType == oldName) {
+            // 获取新车型信息
+            ModelManager::ModelInfo newModelInfo = m_modelManager->getModelInfo(modelCode);
+            if (!newModelInfo.code.isEmpty()) {
+                ui->ed3LineWidget->updatePositionData(pos.position, newName, newModelInfo.quantity, newModelInfo.color, pos.status);
+                
+                // 更新数据库
+                PositionData updatedData = pos;
+                updatedData.modelType = newName;
+                updatedData.quantity = newModelInfo.quantity;
+                updatedData.color = newModelInfo.color;
+                m_database->savePositionData(updatedData, pos.position, "ED3");
+            }
+        }
+    }
+    
+    // 4. 更新统计表格（实时统计，需要更新）
+    updateED2StatisticsTable();
+    updateED3StatisticsTable();
+    
+    // 5. 更新总装引取表格（实时统计，需要更新）
+    updateAssemblyPickupTable();
+    
+    // 6. 更新总装界面车型下拉框（实时选项，需要更新）
+    updateAssemblyModelComboBox();
+    
+    // 7. 更新汇总统计车型下拉框（实时选项，需要更新）
+    updateSummaryModelComboBox();
+    
+    // 注意：不修改历史记录表格（ED2数据记录、ED3数据记录、总装记录、AGT滑槽记录）
+    // 这些表格保存的是历史数据，应该保持原样
+    
+    qCInfo(logData) << QString("所有界面已更新 - 车型名称:%1->%2").arg(oldName).arg(newName);
+}
+
+void MainWindow::updateTableModelNames(QTableWidget *table, const QString &oldName, const QString &newName, const QString &modelCode)
+{
+    if (!table) {
+        return;
+    }
+    
+    // 查找车型名称列（通常是第2列）
+    int modelNameColumn = -1;
+    for (int col = 0; col < table->columnCount(); col++) {
+        QTableWidgetItem *headerItem = table->horizontalHeaderItem(col);
+        if (headerItem && (headerItem->text() == "车型名称" || headerItem->text().contains("车型"))) {
+            modelNameColumn = col;
+            break;
+        }
+    }
+    
+    if (modelNameColumn == -1) {
+        // 如果找不到，尝试第2列（常见位置）
+        if (table->columnCount() > 2) {
+            modelNameColumn = 2;
+        } else {
+            return;
+        }
+    }
+    
+    // 更新所有匹配的车型名称
+    for (int row = 0; row < table->rowCount(); row++) {
+        QTableWidgetItem *item = table->item(row, modelNameColumn);
+        if (item && item->text() == oldName) {
+            item->setText(newName);
+            
+            // 如果表格有车型代码列，也更新它
+            if (table->columnCount() > 1) {
+                QTableWidgetItem *codeItem = table->item(row, 1);
+                if (codeItem) {
+                    codeItem->setText(modelCode);
+                }
+            }
+        }
     }
 }
 
@@ -5027,14 +5279,14 @@ void MainWindow::updateAssemblySummary()
 
 void MainWindow::updateSummaryModelComboBox()
 {
-    // 从总装记录表格中获取所有唯一的车型名称
-    QTableWidget *table = ui->tableWidget_assembly;
+    // 从ModelManager获取所有车型（使用最新的车型名称）
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
     QSet<QString> uniqueModels;
     
-        for (int row = 0; row < table->rowCount(); ++row) {
-        QTableWidgetItem *item = table->item(row, 1);  // 车型名称列
-        if (item && !item->text().isEmpty()) {
-            uniqueModels.insert(item->text());
+    // 从ModelManager获取车型名称
+    for (const auto &model : models) {
+        if (!model.name.isEmpty()) {
+            uniqueModels.insert(model.name);
         }
     }
     

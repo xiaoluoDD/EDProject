@@ -34,6 +34,9 @@ public:
     // 更新车型数量
     bool updateModelQuantity(const QString &code, int quantity);
     
+    // 更新车型信息（名称和数量）
+    bool updateModel(const QString &code, const ModelInfo &updatedModel);
+    
     // 获取车型信息
     ModelInfo getModelInfo(const QString &code) const;
     

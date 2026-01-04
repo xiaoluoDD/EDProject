@@ -70,6 +70,35 @@ bool ModelManager::updateModelQuantity(const QString &code, int quantity)
     return true;
 }
 
+bool ModelManager::updateModel(const QString &code, const ModelInfo &updatedModel)
+{
+    if (!m_models.contains(code)) {
+        qCWarning(logData) << QString("车型代码不存在: %1").arg(code);
+        return false;
+    }
+    
+    if (updatedModel.name.isEmpty() || updatedModel.quantity <= 0) {
+        qCWarning(logData) << QString("更新车型失败 - 名称或数量无效: 名称:%1, 数量:%2").arg(updatedModel.name).arg(updatedModel.quantity);
+        return false;
+    }
+    
+    // 更新车型信息
+    ModelInfo &model = m_models[code];
+    QString oldName = model.name;
+    int oldQuantity = model.quantity;
+    
+    model.name = updatedModel.name;
+    model.quantity = updatedModel.quantity;
+    model.color = updatedModel.color;  // 保持颜色，如果提供了新颜色则更新
+    
+    qCInfo(logData) << QString("更新车型成功 - 代码:%1, 名称:%2->%3, 数量:%4->%5")
+                    .arg(code).arg(oldName).arg(model.name).arg(oldQuantity).arg(model.quantity);
+    
+    emit modelUpdated(model);
+    
+    return true;
+}
+
 ModelManager::ModelInfo ModelManager::getModelInfo(const QString &code) const
 {
     if (m_models.contains(code)) {

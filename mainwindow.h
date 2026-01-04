@@ -77,6 +77,8 @@ private slots:
     void onED3PositionDoubleClicked(int position);  // ED3位置双击处理
     void onAddModel();
     void onClearModels();
+    void onEditModelsToggled(bool checked);  // 修改车型按钮切换
+    void onModelCellChanged(int row, int column);  // 车型表格单元格变化
     void onModelAdded(const ModelManager::ModelInfo &model);
     void onModelRemoved(const QString &code);
     void onModelUpdated(const ModelManager::ModelInfo &model);
@@ -138,6 +140,9 @@ private:
     void addModelTableRow(const ModelManager::ModelInfo &model);
     void removeModelTableRow(const QString &code);
     void updateModelTableRow(const ModelManager::ModelInfo &model);
+    void updateAllInterfacesForModelChange(const QString &oldName, const QString &newName, 
+                                          const QString &modelCode, int oldQuantity, int newQuantity);
+    void updateTableModelNames(QTableWidget *table, const QString &oldName, const QString &newName, const QString &modelCode);
     void updateED2StatisticsTable();  // 更新ED2统计表格
     void updateED3StatisticsTable();  // 更新ED3统计表格
     void updateConnectionStatus();
@@ -262,6 +267,9 @@ private:
     bool m_warehouseEditEnabled;  // 库区表格是否可编辑
     QString m_warehousePassword;  // 库区管理密码（从数据库加载，用户设置的密码）
     static const QString DEFAULT_WAREHOUSE_PASSWORD;  // 默认密码（底层不可修改）
+    
+    // 车型管理编辑权限
+    bool m_modelEditEnabled;  // 车型表格是否可编辑
     void setWarehouseTableEditable(bool editable);  // 设置库区表格是否可编辑
     void onTabChanged(int index);  // 标签页切换事件
     bool validateWarehousePassword(const QString &password);  // 验证密码（接受默认密码或用户设置的密码）
