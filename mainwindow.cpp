@@ -867,16 +867,59 @@ void MainWindow::onClearTable()
 
 void MainWindow::onExportData()
 {
-    qCInfo(logData) << "用户请求导出数据";
+    qCInfo(logData) << "用户请求导出历史记录数据";
     
-    QString filename = QFileDialog::getSaveFileName(this, "导出数据", 
-                                                   "电泳部品数据记录.csv", 
+    // 获取时间范围
+    QDateTime startTime = ui->dateTimeEdit_history_start->dateTime();
+    QDateTime endTime = ui->dateTimeEdit_history_end->dateTime();
+    
+    // 验证时间范围
+    if (startTime > endTime) {
+        QMessageBox::warning(this, "警告", "开始时间不能大于结束时间！");
+        return;
+    }
+    
+    // 确定导出类型和默认文件名
+    QString exportType;
+    QString defaultFileName;
+    
+    if (ui->radioButton_agt_slot_history->isChecked()) {
+        exportType = "AGT滑槽记录";
+        defaultFileName = QString("AGT滑槽记录_%1_%2.csv")
+                         .arg(startTime.toString("yyyyMMdd_HHmmss"))
+                         .arg(endTime.toString("yyyyMMdd_HHmmss"));
+    } else if (ui->radioButton_ed_data_history->isChecked()) {
+        exportType = "电泳数据记录";
+        defaultFileName = QString("电泳数据记录_%1_%2.csv")
+                         .arg(startTime.toString("yyyyMMdd_HHmmss"))
+                         .arg(endTime.toString("yyyyMMdd_HHmmss"));
+    } else if (ui->radioButton_assembly_history->isChecked()) {
+        exportType = "总装记录";
+        defaultFileName = QString("总装记录_%1_%2.csv")
+                         .arg(startTime.toString("yyyyMMdd_HHmmss"))
+                         .arg(endTime.toString("yyyyMMdd_HHmmss"));
+    } else {
+        QMessageBox::warning(this, "警告", "请先选择要导出的历史记录类型！");
+        return;
+    }
+    
+    QString filename = QFileDialog::getSaveFileName(this, QString("导出%1").arg(exportType), 
+                                                   defaultFileName, 
                                                    "CSV文件 (*.csv)");
     if (!filename.isEmpty()) {
-        qCInfo(logData) << QString("开始导出数据到文件: %1").arg(filename);
-        exportToCSV(filename);
-        statusBar()->showMessage(QString("数据已导出到: %1").arg(filename));
-        qCInfo(logData) << "数据导出完成";
+        qCInfo(logData) << QString("开始导出%1到文件: %2").arg(exportType).arg(filename);
+        
+        // 根据类型导出数据
+        if (ui->radioButton_agt_slot_history->isChecked()) {
+            exportAgtSlotHistoryToCSV(filename, startTime, endTime);
+        } else if (ui->radioButton_ed_data_history->isChecked()) {
+            exportTrayHistoryToCSV(filename, startTime, endTime);
+        } else if (ui->radioButton_assembly_history->isChecked()) {
+            exportAssemblyHistoryToCSV(filename, startTime, endTime);
+        }
+        
+        statusBar()->showMessage(QString("%1已导出到: %2").arg(exportType).arg(filename), 5000);
+        qCInfo(logData) << QString("%1导出完成").arg(exportType);
     } else {
         qCInfo(logData) << "用户取消导出操作";
     }
@@ -1516,6 +1559,123 @@ void MainWindow::exportToCSV(const QString &filename)
     file.close();
     
     qCInfo(logData) << QString("CSV文件已导出: %1").arg(filename);
+}
+
+void MainWindow::exportAgtSlotHistoryToCSV(const QString &filename, const QDateTime &startTime, const QDateTime &endTime)
+{
+    QFile file(filename);
+    if (!file.open(QIODevice::WriteOnly)) {
+        QMessageBox::critical(this, "错误", "无法创建文件！");
+        return;
+    }
+    
+    // 写入UTF-8 BOM
+    QByteArray bom = QByteArray::fromHex("EFBBBF");
+    file.write(bom);
+    
+    // 从数据库加载数据
+    QList<AgtSlotRecord> records = m_database->loadAgtSlotRecordsByTimeRange(startTime, endTime);
+    
+    // 准备CSV内容
+    QString csvContent;
+    csvContent += "记录时间,滑槽号,车型代码,车型名称,状态\n";
+    
+    // 添加数据
+    for (const AgtSlotRecord &record : records) {
+        csvContent += record.recordTime.toString("yyyy-MM-dd HH:mm:ss") + "," +
+                     QString::number(record.slotNumber) + "," +
+                     record.modelCode + "," +
+                     record.modelName + "," +
+                     record.status + "\n";
+    }
+    
+    // 写入UTF-8编码的内容
+    file.write(csvContent.toUtf8());
+    file.close();
+    
+    qCInfo(logData) << QString("已导出%1条AGT滑槽记录到CSV文件").arg(records.size());
+}
+
+void MainWindow::exportTrayHistoryToCSV(const QString &filename, const QDateTime &startTime, const QDateTime &endTime)
+{
+    QFile file(filename);
+    if (!file.open(QIODevice::WriteOnly)) {
+        QMessageBox::critical(this, "错误", "无法创建文件！");
+        return;
+    }
+    
+    // 写入UTF-8 BOM
+    QByteArray bom = QByteArray::fromHex("EFBBBF");
+    file.write(bom);
+    
+    // 从数据库加载数据（ED2和ED3合并）
+    QList<TrayRecord> ed2Records = m_database->loadTrayRecordsByTimeRange(startTime, endTime, "ED2");
+    QList<TrayRecord> ed3Records = m_database->loadTrayRecordsByTimeRange(startTime, endTime, "ED3");
+    
+    // 准备CSV内容
+    QString csvContent;
+    csvContent += "记录时间,产线,位置,车型代码,车型名称,数量,状态\n";
+    
+    // 添加ED2数据
+    for (const TrayRecord &record : ed2Records) {
+        csvContent += record.recordTime.toString("yyyy-MM-dd HH:mm:ss") + "," +
+                     "ED2" + "," +
+                     record.position + "," +
+                     record.modelCode + "," +
+                     record.modelType + "," +
+                     QString::number(record.quantity) + "," +
+                     record.status + "\n";
+    }
+    
+    // 添加ED3数据
+    for (const TrayRecord &record : ed3Records) {
+        csvContent += record.recordTime.toString("yyyy-MM-dd HH:mm:ss") + "," +
+                     "ED3" + "," +
+                     record.position + "," +
+                     record.modelCode + "," +
+                     record.modelType + "," +
+                     QString::number(record.quantity) + "," +
+                     record.status + "\n";
+    }
+    
+    // 写入UTF-8编码的内容
+    file.write(csvContent.toUtf8());
+    file.close();
+    
+    qCInfo(logData) << QString("已导出%1条ED2记录和%2条ED3记录到CSV文件").arg(ed2Records.size()).arg(ed3Records.size());
+}
+
+void MainWindow::exportAssemblyHistoryToCSV(const QString &filename, const QDateTime &startTime, const QDateTime &endTime)
+{
+    QFile file(filename);
+    if (!file.open(QIODevice::WriteOnly)) {
+        QMessageBox::critical(this, "错误", "无法创建文件！");
+        return;
+    }
+    
+    // 写入UTF-8 BOM
+    QByteArray bom = QByteArray::fromHex("EFBBBF");
+    file.write(bom);
+    
+    // 从数据库加载数据
+    QList<AssemblyRecord> records = m_database->loadAssemblyRecordsByTimeRange(startTime, endTime);
+    
+    // 准备CSV内容
+    QString csvContent;
+    csvContent += "记录时间,车型代码,车型名称\n";
+    
+    // 添加数据
+    for (const AssemblyRecord &record : records) {
+        csvContent += record.recordDateTime.toString("yyyy-MM-dd HH:mm:ss") + "," +
+                     record.modelCode + "," +
+                     record.modelName + "\n";
+    }
+    
+    // 写入UTF-8编码的内容
+    file.write(csvContent.toUtf8());
+    file.close();
+    
+    qCInfo(logData) << QString("已导出%1条总装记录到CSV文件").arg(records.size());
 }
 
 void MainWindow::updateStatus()

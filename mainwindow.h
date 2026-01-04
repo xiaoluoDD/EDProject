@@ -140,7 +140,10 @@ private:
     void addTableRow(const DataModel::TrayRecord &record);
     void addED3TableRow(const DataModel::TrayRecord &record);
     QString getOperationText(const QString &position, const QString &trayType) const;
-    void exportToCSV(const QString &filename);
+    void exportToCSV(const QString &filename);  // 导出数据到CSV文件（旧版本，保留兼容）
+    void exportAgtSlotHistoryToCSV(const QString &filename, const QDateTime &startTime, const QDateTime &endTime);  // 导出AGT滑槽历史记录到CSV
+    void exportTrayHistoryToCSV(const QString &filename, const QDateTime &startTime, const QDateTime &endTime);  // 导出电泳数据历史记录到CSV
+    void exportAssemblyHistoryToCSV(const QString &filename, const QDateTime &startTime, const QDateTime &endTime);  // 导出总装历史记录到CSV
     void updateModelComboBox();
     void addModelTableRow(const ModelManager::ModelInfo &model);
     void removeModelTableRow(const QString &code);
