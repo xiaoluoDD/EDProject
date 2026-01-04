@@ -3651,6 +3651,12 @@ void MainWindow::onED2PositionDoubleClicked(int position)
         if (dialog.isClearSelected()) {
             // 清空位置数据
             if (!isNewPosition) {
+                // 更新库区管理：减少旧车型的ED线数量
+                QString oldModelName = currentData.modelType;
+                if (!oldModelName.isEmpty()) {
+                    updateWarehouseEdLine(oldModelName, -1);
+                }
+                
                 // 清空可视化界面
                 ui->ed2LineWidget->clearPositionData(position);
                 
@@ -3691,6 +3697,19 @@ void MainWindow::onED2PositionDoubleClicked(int position)
         if (!foundModel) {
             QMessageBox::warning(this, "错误", "未找到选中的车型信息！");
             return;
+        }
+        
+        // 更新库区管理：如果原来有车型，减少旧车型的ED线数量；增加新车型的ED线数量
+        if (!isNewPosition) {
+            QString oldModelName = currentData.modelType;
+            if (!oldModelName.isEmpty() && oldModelName != newModelName) {
+                // 旧车型和新车型不同，需要更新库区
+                updateWarehouseEdLine(oldModelName, -1);  // 减少旧车型的ED线
+            }
+        }
+        // 增加新车型的ED线数量（如果是从空位置添加，或者车型改变了）
+        if (isNewPosition || currentData.modelType != newModelName) {
+            updateWarehouseEdLine(newModelName, 1);  // 增加新车型的ED线
         }
         
         // 更新可视化界面（注意：可视化界面不存储addEmptyTray，只在数据库中存储）
@@ -3784,6 +3803,12 @@ void MainWindow::onED3PositionDoubleClicked(int position)
         if (dialog.isClearSelected()) {
             // 清空位置数据
             if (!isNewPosition) {
+                // 更新库区管理：减少旧车型的ED线数量
+                QString oldModelName = currentData.modelType;
+                if (!oldModelName.isEmpty()) {
+                    updateWarehouseEdLine(oldModelName, -1);
+                }
+                
                 // 清空可视化界面
                 ui->ed3LineWidget->clearPositionData(position);
                 
@@ -3824,6 +3849,19 @@ void MainWindow::onED3PositionDoubleClicked(int position)
         if (!foundModel) {
             QMessageBox::warning(this, "错误", "未找到选中的车型信息！");
             return;
+        }
+        
+        // 更新库区管理：如果原来有车型，减少旧车型的ED线数量；增加新车型的ED线数量
+        if (!isNewPosition) {
+            QString oldModelName = currentData.modelType;
+            if (!oldModelName.isEmpty() && oldModelName != newModelName) {
+                // 旧车型和新车型不同，需要更新库区
+                updateWarehouseEdLine(oldModelName, -1);  // 减少旧车型的ED线
+            }
+        }
+        // 增加新车型的ED线数量（如果是从空位置添加，或者车型改变了）
+        if (isNewPosition || currentData.modelType != newModelName) {
+            updateWarehouseEdLine(newModelName, 1);  // 增加新车型的ED线
         }
         
         // 更新可视化界面（注意：可视化界面不存储addEmptyTray，只在数据库中存储）
@@ -4704,6 +4742,71 @@ void MainWindow::updateWarehouseOnEntry(const QString &modelName)
         updateWarehouseTableRow(warehouse);
     } else {
         qCWarning(logData) << "库区数据更新失败";
+    }
+}
+
+void MainWindow::updateWarehouseEdLine(const QString &modelName, int delta)
+{
+    qCInfo(logData) << QString("更新库区ED线 - 车型:%1, 变化量:%2").arg(modelName).arg(delta);
+    
+    // 从车型管理获取车型代码
+    QString modelCode = "";
+    
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    for (const auto &model : models) {
+        if (model.name == modelName) {
+            modelCode = model.code;
+            break;
+        }
+    }
+    
+    if (modelCode.isEmpty()) {
+        qCWarning(logData) << QString("未找到车型:%1的代码，无法更新库区ED线").arg(modelName);
+        return;
+    }
+    
+    // 从数据库加载库区数据
+    QList<WarehouseArea> warehouses = m_database->loadWarehouseAreas();
+    WarehouseArea warehouse;
+    bool found = false;
+    
+    for (const WarehouseArea &wh : warehouses) {
+        if (wh.modelCode == modelCode) {
+            warehouse = wh;
+            found = true;
+            break;
+        }
+    }
+    
+    if (!found) {
+        // 如果库区中没有该车型，创建一个新的记录
+        warehouse.modelCode = modelCode;
+        warehouse.modelName = modelName;
+        warehouse.quantity = 0;
+        warehouse.fullTrayCount = 0;
+        warehouse.emptyTrayCount = 0;
+        warehouse.edLineCount = 0;
+    }
+    
+    // 更新ED线数量
+    warehouse.edLineCount += delta;
+    if (warehouse.edLineCount < 0) {
+        qCWarning(logData) << QString("ED线数量不能为负数，已设置为0 - 车型:%1").arg(modelName);
+        warehouse.edLineCount = 0;
+    }
+    
+    // 保存到数据库
+    if (m_database->saveWarehouseArea(warehouse)) {
+        qCInfo(logData) << QString("库区ED线已更新 - 车型代码:%1, 车型名称:%2, ED线:%3(%4%5)")
+                        .arg(warehouse.modelCode).arg(warehouse.modelName)
+                        .arg(warehouse.edLineCount)
+                        .arg(delta >= 0 ? "+" : "")
+                        .arg(delta);
+        
+        // 更新表格显示
+        updateWarehouseTableRow(warehouse);
+    } else {
+        qCWarning(logData) << "库区ED线更新失败";
     }
 }
 
