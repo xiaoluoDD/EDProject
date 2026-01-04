@@ -93,6 +93,21 @@ void MainWindow::setupUI()
     // 设置窗口属性
     setWindowTitle("电泳部品数据记录软件");
     
+    // 设置所有QGroupBox标题居中
+    QString groupBoxStyle = R"(
+        QGroupBox::title {
+            subcontrol-origin: margin;
+            subcontrol-position: top center;
+            padding: 0 5px;
+        }
+    )";
+    
+    // 为所有QGroupBox应用样式
+    QList<QGroupBox*> groupBoxes = findChildren<QGroupBox*>();
+    for (QGroupBox* groupBox : groupBoxes) {
+        groupBox->setStyleSheet(groupBoxStyle);
+    }
+    
     // 更新ED2可视化界面标题和标签
     ui->groupBox_ed2_visual->setTitle("ED2产线可视化");
     ui->ed2LineWidget->updateLineLabels("ED2生产线");
@@ -484,8 +499,14 @@ void MainWindow::setupTableFilter()
     connect(ui->tableWidget_models->horizontalHeader(), &QHeaderView::sectionClicked, 
             this, &MainWindow::onModelsTableHeaderClicked);
     
-    // 连接AGT滑槽记录表格表头点击信号
-    connect(ui->tableWidget_agt_slot->horizontalHeader(), &QHeaderView::sectionClicked, 
+    // 连接AGT滑槽记录表格表头点击信号（4个表格）
+    connect(ui->tableWidget_agt_slot_full_in->horizontalHeader(), &QHeaderView::sectionClicked, 
+            this, &MainWindow::onAgtSlotTableHeaderClicked);
+    connect(ui->tableWidget_agt_slot_full_out->horizontalHeader(), &QHeaderView::sectionClicked, 
+            this, &MainWindow::onAgtSlotTableHeaderClicked);
+    connect(ui->tableWidget_agt_slot_empty_in->horizontalHeader(), &QHeaderView::sectionClicked, 
+            this, &MainWindow::onAgtSlotTableHeaderClicked);
+    connect(ui->tableWidget_agt_slot_empty_out->horizontalHeader(), &QHeaderView::sectionClicked, 
             this, &MainWindow::onAgtSlotTableHeaderClicked);
     
     // 连接总装记录表格表头点击信号
@@ -517,7 +538,16 @@ void MainWindow::onModelsTableHeaderClicked(int column)
 
 void MainWindow::onAgtSlotTableHeaderClicked(int column)
 {
-    showFilterMenu(ui->tableWidget_agt_slot, column);
+    // 根据发送信号的表格对象来确定是哪个表格
+    QHeaderView *header = qobject_cast<QHeaderView*>(sender());
+    if (!header) {
+        return;
+    }
+    
+    QTableWidget *table = qobject_cast<QTableWidget*>(header->parent());
+    if (table) {
+        showFilterMenu(table, column);
+    }
 }
 
 void MainWindow::onAssemblyTableHeaderClicked(int column)
@@ -727,8 +757,14 @@ QMap<int, QString>* MainWindow::getFiltersForTable(QTableWidget *table)
         return &m_warehouseFilters;
     } else if (table == ui->tableWidget_models) {
         return &m_modelsFilters;
-    } else if (table == ui->tableWidget_agt_slot) {
-        return &m_agtSlotFilters;
+    } else if (table == ui->tableWidget_agt_slot_full_in) {
+        return &m_agtSlotFullInFilters;
+    } else if (table == ui->tableWidget_agt_slot_full_out) {
+        return &m_agtSlotFullOutFilters;
+    } else if (table == ui->tableWidget_agt_slot_empty_in) {
+        return &m_agtSlotEmptyInFilters;
+    } else if (table == ui->tableWidget_agt_slot_empty_out) {
+        return &m_agtSlotEmptyOutFilters;
     } else if (table == ui->tableWidget_assembly) {
         return &m_assemblyFilters;
     }
@@ -5122,21 +5158,49 @@ bool MainWindow::validateWarehousePassword(const QString &password)
 // AGT滑槽记录相关方法实现
 void MainWindow::setupAgtSlotTable()
 {
-    // 设置AGT滑槽记录表格属性
-    ui->tableWidget_agt_slot->setAlternatingRowColors(true);
-    ui->tableWidget_agt_slot->setSelectionBehavior(QAbstractItemView::SelectRows);
-    ui->tableWidget_agt_slot->setSortingEnabled(false);  // 禁用排序，使用筛选功能
-    
-    // 设置AGT滑槽记录表头
+    // 设置4个AGT滑槽记录表格的属性
     QStringList agtSlotHeaders;
-    agtSlotHeaders << "车型代码" << "车型名称" << "托盘进出状态" << "日期时间";
-    ui->tableWidget_agt_slot->setHorizontalHeaderLabels(agtSlotHeaders);
+    agtSlotHeaders << "滑槽号" << "车型代码" << "车型名称" << "日期时间";
     
-    // 设置AGT滑槽记录表格列宽
-    ui->tableWidget_agt_slot->setColumnWidth(0, 120); // 车型代码
-    ui->tableWidget_agt_slot->setColumnWidth(1, 150); // 车型名称
-    ui->tableWidget_agt_slot->setColumnWidth(2, 120); // 托盘进出状态
-    ui->tableWidget_agt_slot->setColumnWidth(3, 180); // 日期时间
+    // 实托盘搬入表格
+    ui->tableWidget_agt_slot_full_in->setAlternatingRowColors(true);
+    ui->tableWidget_agt_slot_full_in->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tableWidget_agt_slot_full_in->setSortingEnabled(false);
+    ui->tableWidget_agt_slot_full_in->setHorizontalHeaderLabels(agtSlotHeaders);
+    ui->tableWidget_agt_slot_full_in->setColumnWidth(0, 100); // 滑槽号
+    ui->tableWidget_agt_slot_full_in->setColumnWidth(1, 120); // 车型代码
+    ui->tableWidget_agt_slot_full_in->setColumnWidth(2, 150); // 车型名称
+    ui->tableWidget_agt_slot_full_in->setColumnWidth(3, 180); // 日期时间
+    
+    // 实托盘搬出表格
+    ui->tableWidget_agt_slot_full_out->setAlternatingRowColors(true);
+    ui->tableWidget_agt_slot_full_out->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tableWidget_agt_slot_full_out->setSortingEnabled(false);
+    ui->tableWidget_agt_slot_full_out->setHorizontalHeaderLabels(agtSlotHeaders);
+    ui->tableWidget_agt_slot_full_out->setColumnWidth(0, 100); // 滑槽号
+    ui->tableWidget_agt_slot_full_out->setColumnWidth(1, 120); // 车型代码
+    ui->tableWidget_agt_slot_full_out->setColumnWidth(2, 150); // 车型名称
+    ui->tableWidget_agt_slot_full_out->setColumnWidth(3, 180); // 日期时间
+    
+    // 空托盘搬入表格
+    ui->tableWidget_agt_slot_empty_in->setAlternatingRowColors(true);
+    ui->tableWidget_agt_slot_empty_in->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tableWidget_agt_slot_empty_in->setSortingEnabled(false);
+    ui->tableWidget_agt_slot_empty_in->setHorizontalHeaderLabels(agtSlotHeaders);
+    ui->tableWidget_agt_slot_empty_in->setColumnWidth(0, 100); // 滑槽号
+    ui->tableWidget_agt_slot_empty_in->setColumnWidth(1, 120); // 车型代码
+    ui->tableWidget_agt_slot_empty_in->setColumnWidth(2, 150); // 车型名称
+    ui->tableWidget_agt_slot_empty_in->setColumnWidth(3, 180); // 日期时间
+    
+    // 空托盘搬出表格
+    ui->tableWidget_agt_slot_empty_out->setAlternatingRowColors(true);
+    ui->tableWidget_agt_slot_empty_out->setSelectionBehavior(QAbstractItemView::SelectRows);
+    ui->tableWidget_agt_slot_empty_out->setSortingEnabled(false);
+    ui->tableWidget_agt_slot_empty_out->setHorizontalHeaderLabels(agtSlotHeaders);
+    ui->tableWidget_agt_slot_empty_out->setColumnWidth(0, 100); // 滑槽号
+    ui->tableWidget_agt_slot_empty_out->setColumnWidth(1, 120); // 车型代码
+    ui->tableWidget_agt_slot_empty_out->setColumnWidth(2, 150); // 车型名称
+    ui->tableWidget_agt_slot_empty_out->setColumnWidth(3, 180); // 日期时间
 }
 
 void MainWindow::loadAgtSlotRecordsFromDatabase()
@@ -5154,50 +5218,37 @@ void MainWindow::loadAgtSlotRecordsFromDatabase()
 
 void MainWindow::addAgtSlotRecordToTable(const AgtSlotRecord &record)
 {
-    int row = ui->tableWidget_agt_slot->rowCount();
-    ui->tableWidget_agt_slot->insertRow(row);
+    // 根据状态选择对应的表格
+    QTableWidget *targetTable = nullptr;
+    if (record.status == "实托盘搬入") {
+        targetTable = ui->tableWidget_agt_slot_full_in;
+    } else if (record.status == "实托盘搬出") {
+        targetTable = ui->tableWidget_agt_slot_full_out;
+    } else if (record.status == "空托盘搬入") {
+        targetTable = ui->tableWidget_agt_slot_empty_in;
+    } else if (record.status == "空托盘搬出") {
+        targetTable = ui->tableWidget_agt_slot_empty_out;
+    } else {
+        // 未知状态，跳过
+        qCWarning(logData) << QString("未知的AGT滑槽记录状态: %1").arg(record.status);
+        return;
+    }
+    
+    int row = targetTable->rowCount();
+    targetTable->insertRow(row);
+    
+    // 滑槽号
+    targetTable->setItem(row, 0, new QTableWidgetItem(QString::number(record.slotNumber)));
     
     // 车型代码
-    ui->tableWidget_agt_slot->setItem(row, 0, new QTableWidgetItem(record.modelCode));
+    targetTable->setItem(row, 1, new QTableWidgetItem(record.modelCode));
     
     // 车型名称
-    ui->tableWidget_agt_slot->setItem(row, 1, new QTableWidgetItem(record.modelName));
-    
-    // 托盘进出状态
-    QTableWidgetItem *statusItem = new QTableWidgetItem(record.status);
-    ui->tableWidget_agt_slot->setItem(row, 2, statusItem);
+    targetTable->setItem(row, 2, new QTableWidgetItem(record.modelName));
     
     // 日期时间
     QString timeStr = record.recordTime.toString("yyyy-MM-dd hh:mm:ss");
-    ui->tableWidget_agt_slot->setItem(row, 3, new QTableWidgetItem(timeStr));
-    
-    // 检查筛选条件，如果新行不符合筛选条件则隐藏
-    QMap<int, QString> *filters = getFiltersForTable(ui->tableWidget_agt_slot);
-    if (filters && !filters->isEmpty()) {
-        bool shouldShow = true;
-        for (auto it = filters->begin(); it != filters->end(); ++it) {
-            int filterColumn = it.key();
-            QString filterVal = it.value();
-            QTableWidgetItem *item = ui->tableWidget_agt_slot->item(row, filterColumn);
-            if (item) {
-                QString cellValue = item->text();
-                // 如果是日期时间列，提取日期部分进行比较
-                if (isDateTimeColumn(ui->tableWidget_agt_slot, filterColumn)) {
-                    cellValue = extractDateFromDateTime(cellValue);
-                }
-                if (cellValue != filterVal) {
-                    shouldShow = false;
-                    break;
-                }
-            } else {
-                if (!filterVal.isEmpty()) {
-                    shouldShow = false;
-                    break;
-                }
-            }
-        }
-        ui->tableWidget_agt_slot->setRowHidden(row, !shouldShow);
-    }
+    targetTable->setItem(row, 3, new QTableWidgetItem(timeStr));
 }
 
 void MainWindow::saveAgtSlotRecordToDatabase(const AgtSlotRecord &record)
@@ -5588,9 +5639,20 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
         if (slotStatus & 0x04) statusList << "空托盘搬入";
         if (slotStatus & 0x08) statusList << "空托盘搬出";
         
+        // 根据滑槽索引计算滑槽号（1001, 1002, 1003, 1101, 1102, 1103）
+        int slotNumber = 0;
+        if (i < 3) {
+            // 前3个滑槽：1001, 1002, 1003
+            slotNumber = 1001 + i;
+        } else {
+            // 后3个滑槽：1101, 1102, 1103
+            slotNumber = 1101 + (i - 3);
+        }
+        
         // 对于每个状态，创建AGT滑槽记录
         for (const QString &status : statusList) {
             AgtSlotRecord agtRecord;
+            agtRecord.slotNumber = slotNumber;
             agtRecord.modelCode = modelCodeStr;
             agtRecord.modelName = modelName;
             agtRecord.status = status;
@@ -5600,8 +5662,8 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
             saveAgtSlotRecordToDatabase(agtRecord);
             addAgtSlotRecordToTable(agtRecord);
             
-            qCInfo(logData) << QString("AGT滑槽记录已创建 - 滑槽:%1, 车型代码:0x%2(%3), 车型名称:%4, 状态:%5, 时间:%6")
-                           .arg(i + 1).arg(modelCodeHexStr).arg(modelCodeStr).arg(modelName).arg(status)
+            qCInfo(logData) << QString("AGT滑槽记录已创建 - 滑槽号:%1, 车型代码:0x%2(%3), 车型名称:%4, 状态:%5, 时间:%6")
+                           .arg(slotNumber).arg(modelCodeHexStr).arg(modelCodeStr).arg(modelName).arg(status)
                            .arg(recordTime.toString("yyyy-MM-dd hh:mm:ss"));
             
             // 发送AGT滑槽记录到服务端

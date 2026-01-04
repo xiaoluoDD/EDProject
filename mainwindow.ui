@@ -384,41 +384,185 @@
           <property name="title">
            <string>AGT滑槽记录列表</string>
           </property>
-          <layout class="QVBoxLayout" name="verticalLayout_agt_slot_list">
-           <item>
-            <widget class="QTableWidget" name="tableWidget_agt_slot">
-             <property name="alternatingRowColors">
-              <bool>true</bool>
+          <layout class="QGridLayout" name="gridLayout_agt_slot">
+           <item row="0" column="0">
+            <widget class="QGroupBox" name="groupBox_agt_slot_full_in">
+             <property name="title">
+              <string>实托盘搬入</string>
              </property>
-             <property name="selectionBehavior">
-              <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+             <layout class="QVBoxLayout" name="verticalLayout_agt_slot_full_in">
+              <item>
+               <widget class="QTableWidget" name="tableWidget_agt_slot_full_in">
+                <property name="alternatingRowColors">
+                 <bool>true</bool>
+                </property>
+                <property name="selectionBehavior">
+                 <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+                </property>
+                <property name="sortingEnabled">
+                 <bool>true</bool>
+                </property>
+                <attribute name="horizontalHeaderStretchLastSection">
+                 <bool>true</bool>
+                </attribute>
+                <column>
+                 <property name="text">
+                  <string>滑槽号</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>车型代码</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>车型名称</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>日期时间</string>
+                 </property>
+                </column>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item row="0" column="1">
+            <widget class="QGroupBox" name="groupBox_agt_slot_full_out">
+             <property name="title">
+              <string>实托盘搬出</string>
              </property>
-             <property name="sortingEnabled">
-              <bool>true</bool>
+             <layout class="QVBoxLayout" name="verticalLayout_agt_slot_full_out">
+              <item>
+               <widget class="QTableWidget" name="tableWidget_agt_slot_full_out">
+                <property name="alternatingRowColors">
+                 <bool>true</bool>
+                </property>
+                <property name="selectionBehavior">
+                 <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+                </property>
+                <property name="sortingEnabled">
+                 <bool>true</bool>
+                </property>
+                <attribute name="horizontalHeaderStretchLastSection">
+                 <bool>true</bool>
+                </attribute>
+                <column>
+                 <property name="text">
+                  <string>滑槽号</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>车型代码</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>车型名称</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>日期时间</string>
+                 </property>
+                </column>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item row="1" column="0">
+            <widget class="QGroupBox" name="groupBox_agt_slot_empty_in">
+             <property name="title">
+              <string>空托盘搬入</string>
              </property>
-             <attribute name="horizontalHeaderStretchLastSection">
-              <bool>true</bool>
-             </attribute>
-             <column>
-              <property name="text">
-               <string>车型代码</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>车型名称</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>托盘进出状态</string>
-              </property>
-             </column>
-             <column>
-              <property name="text">
-               <string>日期时间</string>
-              </property>
-             </column>
+             <layout class="QVBoxLayout" name="verticalLayout_agt_slot_empty_in">
+              <item>
+               <widget class="QTableWidget" name="tableWidget_agt_slot_empty_in">
+                <property name="alternatingRowColors">
+                 <bool>true</bool>
+                </property>
+                <property name="selectionBehavior">
+                 <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+                </property>
+                <property name="sortingEnabled">
+                 <bool>true</bool>
+                </property>
+                <attribute name="horizontalHeaderStretchLastSection">
+                 <bool>true</bool>
+                </attribute>
+                <column>
+                 <property name="text">
+                  <string>滑槽号</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>车型代码</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>车型名称</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>日期时间</string>
+                 </property>
+                </column>
+               </widget>
+              </item>
+             </layout>
+            </widget>
+           </item>
+           <item row="1" column="1">
+            <widget class="QGroupBox" name="groupBox_agt_slot_empty_out">
+             <property name="title">
+              <string>空托盘搬出</string>
+             </property>
+             <layout class="QVBoxLayout" name="verticalLayout_agt_slot_empty_out">
+              <item>
+               <widget class="QTableWidget" name="tableWidget_agt_slot_empty_out">
+                <property name="alternatingRowColors">
+                 <bool>true</bool>
+                </property>
+                <property name="selectionBehavior">
+                 <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
+                </property>
+                <property name="sortingEnabled">
+                 <bool>true</bool>
+                </property>
+                <attribute name="horizontalHeaderStretchLastSection">
+                 <bool>true</bool>
+                </attribute>
+                <column>
+                 <property name="text">
+                  <string>滑槽号</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>车型代码</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>车型名称</string>
+                 </property>
+                </column>
+                <column>
+                 <property name="text">
+                  <string>日期时间</string>
+                 </property>
+                </column>
+               </widget>
+              </item>
+             </layout>
             </widget>
            </item>
           </layout>

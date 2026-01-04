@@ -257,7 +257,11 @@ private:
     QMap<int, QString> m_ed3Filters;  // ED3表格的筛选条件（列索引 -> 筛选值）
     QMap<int, QString> m_warehouseFilters;  // 库区管理表格的筛选条件（列索引 -> 筛选值）
     QMap<int, QString> m_modelsFilters;  // 车型管理表格的筛选条件（列索引 -> 筛选值）
-    QMap<int, QString> m_agtSlotFilters;  // AGT滑槽记录表格的筛选条件（列索引 -> 筛选值）
+    QMap<int, QString> m_agtSlotFilters;  // AGT滑槽记录表格的筛选条件（列索引 -> 筛选值）（已废弃，改用4个独立表格）
+    QMap<int, QString> m_agtSlotFullInFilters;  // AGT滑槽实托盘搬入表格的筛选条件
+    QMap<int, QString> m_agtSlotFullOutFilters;  // AGT滑槽实托盘搬出表格的筛选条件
+    QMap<int, QString> m_agtSlotEmptyInFilters;  // AGT滑槽空托盘搬入表格的筛选条件
+    QMap<int, QString> m_agtSlotEmptyOutFilters;  // AGT滑槽空托盘搬出表格的筛选条件
     QMap<int, QString> m_assemblyFilters;  // 总装记录表格的筛选条件（列索引 -> 筛选值）
     
     // 汇总统计独立筛选条件（与表格筛选分离）
