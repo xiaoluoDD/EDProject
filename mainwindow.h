@@ -279,6 +279,12 @@ private:
     QTimer *m_reportTimer;  // 定时上报定时器
     int m_reportStep;       // 当前上报步骤（0=槽位, 1=统计, 2=库区, 3=引取）
     
+    // PLC状态跟踪（用于去重，避免重复处理相同状态）
+    QList<unsigned char> m_lastAgtSlotStatuses;  // AGT滑槽6个字节的上一次状态
+    unsigned char m_lastEd2Status;  // ED2状态的上一次值
+    unsigned char m_lastEd3Status;  // ED3状态的上一次值
+    unsigned char m_lastAssemblyStatus;  // 总装状态的上一次值
+    
 private slots:
     void onReportTimerTimeout();  // 定时器超时处理
     

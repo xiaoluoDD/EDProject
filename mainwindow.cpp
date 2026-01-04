@@ -42,8 +42,17 @@ MainWindow::MainWindow(QWidget *parent)
     , m_reportTimer(new QTimer(this))
     , m_reportStep(0)
     , m_agtTcpServer(new QTcpServer(this))
+    , m_lastEd2Status(0)
+    , m_lastEd3Status(0)
+    , m_lastAssemblyStatus(0)
 {
     qCInfo(logUI) << "MainWindow构造函数开始";
+    
+    // 初始化AGT滑槽状态跟踪（6个字节，初始值都为0）
+    m_lastAgtSlotStatuses.clear();
+    for (int i = 0; i < 6; i++) {
+        m_lastAgtSlotStatuses.append(0);
+    }
     
     ui->setupUi(this);
     setupUI();
@@ -385,9 +394,12 @@ void MainWindow::setupTable()
     ui->tableWidget->setSortingEnabled(false);
     ui->tableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);  // 设置为只读
     
-    // 设置ED2统计表格表头（4列：车型名称、托数、车型名称、托数）
+    // 设置ED2统计表格列数为6列
+    ui->tableWidget->setColumnCount(6);
+    
+    // 设置ED2统计表格表头（6列：车型名称、托数、车型名称、托数、车型名称、托数）
     QStringList statisticsHeaders;
-    statisticsHeaders << "车型名称" << "托数" << "车型名称" << "托数";
+    statisticsHeaders << "车型名称" << "托数" << "车型名称" << "托数" << "车型名称" << "托数";
     ui->tableWidget->setHorizontalHeaderLabels(statisticsHeaders);
     
     // 设置ED3统计表格属性
@@ -396,9 +408,12 @@ void MainWindow::setupTable()
     ui->tableWidget_2->setSortingEnabled(false);
     ui->tableWidget_2->setEditTriggers(QAbstractItemView::NoEditTriggers);  // 设置为只读
     
-    // 设置ED3统计表格表头（4列：车型名称、托数、车型名称、托数）
+    // 设置ED3统计表格列数为6列
+    ui->tableWidget_2->setColumnCount(6);
+    
+    // 设置ED3统计表格表头（6列：车型名称、托数、车型名称、托数、车型名称、托数）
     QStringList ed3StatisticsHeaders;
-    ed3StatisticsHeaders << "车型名称" << "托数" << "车型名称" << "托数";
+    ed3StatisticsHeaders << "车型名称" << "托数" << "车型名称" << "托数" << "车型名称" << "托数";
     ui->tableWidget_2->setHorizontalHeaderLabels(ed3StatisticsHeaders);
     
     // 设置AGT滑槽记录表格
@@ -1741,40 +1756,42 @@ void MainWindow::updateED2StatisticsTable()
         modelTrayCount[modelName]++;
     }
     
-    // 计算需要的行数（每行显示2个车型，所以需要 (车型数 + 1) / 2 行）
-    int rowCount = (allModels.size() + 1) / 2;
+    // 确保表格有6列
+    ui->tableWidget->setColumnCount(6);
+    
+    // 计算需要的行数（每行显示3个车型，所以需要 (车型数 + 2) / 3 行）
+    int rowCount = (allModels.size() + 2) / 3;
     ui->tableWidget->setRowCount(rowCount);
     
     // 填充表格
     for (int i = 0; i < allModels.size(); ++i) {
         const ModelManager::ModelInfo &model = allModels[i];
-        int row = i / 2;  // 每行2个车型
-        int col = (i % 2) * 2;  // 第一组：col=0,1；第二组：col=2,3
+        int row = i / 3;  // 每行3个车型
+        int col = (i % 3) * 2;  // 第一组：col=0,1；第二组：col=2,3；第三组：col=4,5
         
-        // 设置车型名称（第1列或第3列）
+        // 设置车型名称
         QTableWidgetItem *nameItem = new QTableWidgetItem(model.name);
         nameItem->setTextAlignment(Qt::AlignCenter);
         ui->tableWidget->setItem(row, col, nameItem);
         
-        // 设置托数（第2列或第4列）
+        // 设置托数
         int trayCount = modelTrayCount.value(model.name, 0);
         QTableWidgetItem *trayItem = new QTableWidgetItem(QString::number(trayCount));
         trayItem->setTextAlignment(Qt::AlignCenter);
         ui->tableWidget->setItem(row, col + 1, trayItem);
     }
     
-    // 如果车型数是奇数，清空最后一行的右侧两列
-    if (allModels.size() % 2 == 1) {
+    // 如果车型数不是3的倍数，清空最后一行的剩余列
+    int remainder = allModels.size() % 3;
+    if (remainder != 0) {
         int lastRow = rowCount - 1;
-        if (ui->tableWidget->item(lastRow, 2) == nullptr) {
-            QTableWidgetItem *emptyNameItem = new QTableWidgetItem("");
-            emptyNameItem->setTextAlignment(Qt::AlignCenter);
-            ui->tableWidget->setItem(lastRow, 2, emptyNameItem);
-        }
-        if (ui->tableWidget->item(lastRow, 3) == nullptr) {
-            QTableWidgetItem *emptyTrayItem = new QTableWidgetItem("");
-            emptyTrayItem->setTextAlignment(Qt::AlignCenter);
-            ui->tableWidget->setItem(lastRow, 3, emptyTrayItem);
+        // 从剩余位置开始清空到第6列
+        for (int col = remainder * 2; col < 6; col++) {
+            if (ui->tableWidget->item(lastRow, col) == nullptr) {
+                QTableWidgetItem *emptyItem = new QTableWidgetItem("");
+                emptyItem->setTextAlignment(Qt::AlignCenter);
+                ui->tableWidget->setItem(lastRow, col, emptyItem);
+            }
         }
     }
     
@@ -1875,40 +1892,42 @@ void MainWindow::updateED3StatisticsTable()
         modelTrayCount[modelName]++;
     }
     
-    // 计算需要的行数（每行显示2个车型，所以需要 (车型数 + 1) / 2 行）
-    int rowCount = (allModels.size() + 1) / 2;
+    // 确保表格有6列
+    ui->tableWidget_2->setColumnCount(6);
+    
+    // 计算需要的行数（每行显示3个车型，所以需要 (车型数 + 2) / 3 行）
+    int rowCount = (allModels.size() + 2) / 3;
     ui->tableWidget_2->setRowCount(rowCount);
     
     // 填充表格
     for (int i = 0; i < allModels.size(); ++i) {
         const ModelManager::ModelInfo &model = allModels[i];
-        int row = i / 2;  // 每行2个车型
-        int col = (i % 2) * 2;  // 第一组：col=0,1；第二组：col=2,3
+        int row = i / 3;  // 每行3个车型
+        int col = (i % 3) * 2;  // 第一组：col=0,1；第二组：col=2,3；第三组：col=4,5
         
-        // 设置车型名称（第1列或第3列）
+        // 设置车型名称
         QTableWidgetItem *nameItem = new QTableWidgetItem(model.name);
         nameItem->setTextAlignment(Qt::AlignCenter);
         ui->tableWidget_2->setItem(row, col, nameItem);
         
-        // 设置托数（第2列或第4列）
+        // 设置托数
         int trayCount = modelTrayCount.value(model.name, 0);
         QTableWidgetItem *trayItem = new QTableWidgetItem(QString::number(trayCount));
         trayItem->setTextAlignment(Qt::AlignCenter);
         ui->tableWidget_2->setItem(row, col + 1, trayItem);
     }
     
-    // 如果车型数是奇数，清空最后一行的右侧两列
-    if (allModels.size() % 2 == 1) {
+    // 如果车型数不是3的倍数，清空最后一行的剩余列
+    int remainder = allModels.size() % 3;
+    if (remainder != 0) {
         int lastRow = rowCount - 1;
-        if (ui->tableWidget_2->item(lastRow, 2) == nullptr) {
-            QTableWidgetItem *emptyNameItem = new QTableWidgetItem("");
-            emptyNameItem->setTextAlignment(Qt::AlignCenter);
-            ui->tableWidget_2->setItem(lastRow, 2, emptyNameItem);
-        }
-        if (ui->tableWidget_2->item(lastRow, 3) == nullptr) {
-            QTableWidgetItem *emptyTrayItem = new QTableWidgetItem("");
-            emptyTrayItem->setTextAlignment(Qt::AlignCenter);
-            ui->tableWidget_2->setItem(lastRow, 3, emptyTrayItem);
+        // 从剩余位置开始清空到第6列
+        for (int col = remainder * 2; col < 6; col++) {
+            if (ui->tableWidget_2->item(lastRow, col) == nullptr) {
+                QTableWidgetItem *emptyItem = new QTableWidgetItem("");
+                emptyItem->setTextAlignment(Qt::AlignCenter);
+                ui->tableWidget_2->setItem(lastRow, col, emptyItem);
+            }
         }
     }
     
@@ -5138,12 +5157,30 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
     // 1. 处理AGT滑槽记录（字节5-10，索引4-9）
     // 每个字节4种状态：1=实托盘搬入，2=实托盘搬出，4=空托盘搬入，8=空托盘搬出
     // 如果状态字节为0x00，则不处理对应的车型代码
+    // 状态去重：如果状态不为0且与上一次相同，则跳过；状态为0时重置标志
     for (int i = 0; i < agtSlots.size() && i < 6; i++) {
         unsigned char slotStatus = static_cast<unsigned char>(agtSlots.at(i));
         
+        // 确保索引有效
+        if (i >= m_lastAgtSlotStatuses.size()) {
+            m_lastAgtSlotStatuses.append(0);
+        }
+        
+        // 如果当前状态为0，重置上一次状态为0，允许下次处理
         if (slotStatus == 0x00) {
+            m_lastAgtSlotStatuses[i] = 0;
             continue;  // 状态字节为0，无操作，跳过（不处理对应的车型代码）
         }
+        
+        // 如果当前状态不为0，且与上一次状态相同，则跳过（避免重复处理）
+        if (slotStatus == m_lastAgtSlotStatuses[i]) {
+            qCDebug(logData) << QString("AGT滑槽%1 - 状态0x%2与上一次相同，跳过处理（去重）")
+                            .arg(i + 1).arg(slotStatus, 2, 16, QChar('0')).toUpper();
+            continue;
+        }
+        
+        // 状态发生变化（从0变为非0，或从非0变为另一个非0值），更新上一次状态并处理
+        m_lastAgtSlotStatuses[i] = slotStatus;
         
         // 状态字节不为0，先解析对应的车型代码
         unsigned int modelCode = 0;
@@ -5214,7 +5251,17 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
     // 2. 处理ED2状态（字节11，索引10）
     // 1=入口（进入），2=出口（取出），3=同时入口出口（优先处理取出，再处理进入）
     // 如果状态字节为0x00，则不处理ED2的车型代码
-    if (ed2Status != 0x00) {
+    // 状态去重：如果状态不为0且与上一次相同，则跳过；状态为0时重置标志
+    if (ed2Status == 0x00) {
+        // 如果当前状态为0，重置上一次状态为0，允许下次处理
+        m_lastEd2Status = 0;
+    } else if (ed2Status == m_lastEd2Status) {
+        // 如果当前状态不为0，且与上一次状态相同，则跳过（避免重复处理）
+        qCDebug(logData) << QString("ED2状态 - 状态0x%1与上一次相同，跳过处理（去重）")
+                        .arg(ed2Status, 2, 16, QChar('0')).toUpper();
+    } else {
+        // 状态发生变化（从0变为非0，或从非0变为另一个非0值），更新上一次状态并处理
+        m_lastEd2Status = ed2Status;
         // 如果状态是3（同时进入取出），优先处理取出，然后再处理进入
         // 因为进入会导致ED的托盘会往前移动
         if (ed2Status == 0x03) {
@@ -5360,12 +5407,22 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 }
             }
         }
-    }
+    }  // 结束ED2状态处理（else块）
     
     // 3. 处理ED3状态（字节12，索引11）
     // 1=入口（进入），2=出口（取出），3=同时入口出口（优先处理取出，再处理进入）
     // 如果状态字节为0x00，则不处理ED3的车型代码
-    if (ed3Status != 0x00) {
+    // 状态去重：如果状态不为0且与上一次相同，则跳过；状态为0时重置标志
+    if (ed3Status == 0x00) {
+        // 如果当前状态为0，重置上一次状态为0，允许下次处理
+        m_lastEd3Status = 0;
+    } else if (ed3Status == m_lastEd3Status) {
+        // 如果当前状态不为0，且与上一次状态相同，则跳过（避免重复处理）
+        qCDebug(logData) << QString("ED3状态 - 状态0x%1与上一次相同，跳过处理（去重）")
+                        .arg(ed3Status, 2, 16, QChar('0')).toUpper();
+    } else {
+        // 状态发生变化（从0变为非0，或从非0变为另一个非0值），更新上一次状态并处理
+        m_lastEd3Status = ed3Status;
         // 如果状态是3（同时进入取出），优先处理取出，然后再处理进入
         // 因为进入会导致ED的托盘会往前移动
         if (ed3Status == 0x03) {
@@ -5511,7 +5568,7 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 }
             }
         }
-    }
+    }  // 结束ED3状态处理（else块）
     
     // 4. 处理总装记录（字节13，索引12）
     // 位标志：1=总装1（bit 0），2=总装2（bit 1），4=总装3（bit 2），8=backup（bit 3）
@@ -5552,7 +5609,17 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
     
     // 处理正常的总装记录（排除backup位）
     unsigned char normalAssemblyStatus = assemblyStatus & 0x07;  // 只保留0x01, 0x02, 0x04位
-    if (normalAssemblyStatus != 0x00) {
+    // 状态去重：如果状态不为0且与上一次相同，则跳过；状态为0时重置标志
+    if (normalAssemblyStatus == 0x00) {
+        // 如果当前状态为0，重置上一次状态为0，允许下次处理
+        m_lastAssemblyStatus = 0;
+    } else if (normalAssemblyStatus == m_lastAssemblyStatus) {
+        // 如果当前状态不为0，且与上一次状态相同，则跳过（避免重复处理）
+        qCDebug(logData) << QString("总装状态 - 状态0x%1与上一次相同，跳过处理（去重）")
+                        .arg(normalAssemblyStatus, 2, 16, QChar('0')).toUpper();
+    } else {
+        // 状态发生变化（从0变为非0，或从非0变为另一个非0值），更新上一次状态并处理
+        m_lastAssemblyStatus = normalAssemblyStatus;
         qCInfo(logData) << QString("总装状态字节: 0x%1 (排除backup位)").arg(normalAssemblyStatus, 2, 16, QChar('0')).toUpper();
         
         // 解析位标志
@@ -5663,9 +5730,7 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 qCWarning(logData) << "总装3状态位为1，但车型代码为0，跳过处理";
             }
         }
-    } else {
-        qCInfo(logData) << "总装状态字节为0x00，不处理总装记录";
-    }
+    }  // 结束总装状态处理（else块）
 }
 
 void MainWindow::updateAssemblyPickupTable()
