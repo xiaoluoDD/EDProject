@@ -17,6 +17,7 @@
 #include <QJsonObject>
 #include <QJsonDocument>
 #include <QJsonArray>
+#include <QCloseEvent>
 
 // 定义默认密码常量（底层不可修改密码）
 const QString MainWindow::DEFAULT_WAREHOUSE_PASSWORD = "666888";
@@ -46,6 +47,8 @@ MainWindow::MainWindow(QWidget *parent)
     , m_lastEd2Status(0)
     , m_lastEd3Status(0)
     , m_lastAssemblyStatus(0)
+    , m_previousTabIndex(0)
+    , m_isVerifyingPassword(false)
 {
     qCInfo(logUI) << "MainWindow构造函数开始";
     
@@ -186,7 +189,7 @@ void MainWindow::setupConnections()
     connect(ui->pushButton_add_model, &QPushButton::clicked, this, &MainWindow::onAddModel);
     connect(ui->pushButton_clear_models, &QPushButton::clicked, this, &MainWindow::onClearModels);
     connect(ui->pushButton_refresh, &QPushButton::clicked, this, &MainWindow::updateModelComboBox);
-    connect(ui->pushButton_edit_models, &QPushButton::toggled, this, &MainWindow::onEditModelsToggled);
+    connect(ui->pushButton_edit_models, &QPushButton::clicked, this, &MainWindow::onEditModelsClicked);
     connect(ui->tableWidget_models, &QTableWidget::cellChanged, this, &MainWindow::onModelCellChanged);
     connect(m_modelManager, &ModelManager::modelAdded, this, &MainWindow::onModelAdded);
     connect(m_modelManager, &ModelManager::modelRemoved, this, &MainWindow::onModelRemoved);
@@ -808,6 +811,40 @@ void MainWindow::onExportData()
 void MainWindow::onExit()
 {
     close();
+}
+
+void MainWindow::closeEvent(QCloseEvent *event)
+{
+    // 弹出密码输入框
+    bool ok;
+    QString password = QInputDialog::getText(
+        this,
+        "密码验证",
+        "请输入密码以关闭软件：",
+        QLineEdit::Password,
+        "",
+        &ok
+    );
+    
+    if (!ok) {
+        // 用户取消输入，阻止关闭
+        qCInfo(logData) << "用户取消密码输入，阻止关闭软件";
+        event->ignore();
+        return;
+    }
+    
+    // 验证密码
+    if (!validateWarehousePassword(password)) {
+        // 密码验证失败
+        qCWarning(logData) << "关闭软件密码验证失败";
+        QMessageBox::warning(this, "错误", "密码错误，无法关闭软件！");
+        event->ignore();
+        return;
+    }
+    
+    // 密码验证成功，允许关闭
+    qCInfo(logData) << "关闭软件密码验证成功";
+    event->accept();
 }
 
 void MainWindow::onRecordAdded(const DataModel::TrayRecord &record)
@@ -1488,20 +1525,36 @@ void MainWindow::onClearModels()
     }
 }
 
-void MainWindow::onEditModelsToggled(bool checked)
+void MainWindow::onEditModelsClicked()
 {
-    m_modelEditEnabled = checked;
+    // 弹出密码输入框
+    bool ok;
+    QString password = QInputDialog::getText(
+        this,
+        "密码验证",
+        "请输入密码以启用车型修改：",
+        QLineEdit::Password,
+        "",
+        &ok
+    );
     
-    if (checked) {
-        // 启用编辑模式
+    if (!ok) {
+        // 用户取消输入
+        qCInfo(logData) << "用户取消密码输入";
+        return;
+    }
+    
+    // 验证密码（使用库区管理的密码验证逻辑）
+    if (validateWarehousePassword(password)) {
+        // 密码验证成功，启用编辑模式
+        m_modelEditEnabled = true;
         ui->tableWidget_models->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::SelectedClicked);
-        ui->pushButton_edit_models->setText("完成修改");
-        qCInfo(logData) << "车型管理表格已启用编辑模式";
+        qCInfo(logData) << "密码验证成功，车型管理表格已启用编辑模式";
+        QMessageBox::information(this, "成功", "密码验证成功，现在可以修改车型了！");
     } else {
-        // 禁用编辑模式
-        ui->tableWidget_models->setEditTriggers(QAbstractItemView::NoEditTriggers);
-        ui->pushButton_edit_models->setText("修改车型");
-        qCInfo(logData) << "车型管理表格已禁用编辑模式";
+        // 密码验证失败
+        qCWarning(logData) << "密码验证失败";
+        QMessageBox::warning(this, "错误", "密码错误，无法启用车型修改！");
     }
 }
 
@@ -4816,10 +4869,71 @@ void MainWindow::setWarehouseTableEditable(bool editable)
 
 void MainWindow::onTabChanged(int index)
 {
+    // 如果正在验证密码，直接返回，避免递归调用
+    if (m_isVerifyingPassword) {
+        return;
+    }
+    
+    // 检查是否切换到系统设置标签页
+    int systemSettingsIndex = ui->tabWidget->indexOf(ui->tab_system_settings);
+    if (index == systemSettingsIndex) {
+        // 立即切换回上一个标签页（阻止进入系统设置界面）
+        ui->tabWidget->blockSignals(true);  // 阻止信号，避免递归
+        ui->tabWidget->setCurrentIndex(m_previousTabIndex);
+        ui->tabWidget->blockSignals(false);
+        
+        // 设置验证标志
+        m_isVerifyingPassword = true;
+        
+        // 弹出密码输入框
+        bool ok;
+        QString password = QInputDialog::getText(
+            this,
+            "密码验证",
+            "请输入密码以进入系统设置：",
+            QLineEdit::Password,
+            "",
+            &ok
+        );
+        
+        if (!ok) {
+            // 用户取消输入
+            qCInfo(logData) << "用户取消密码输入，阻止进入系统设置";
+            m_isVerifyingPassword = false;
+            return;
+        }
+        
+        // 验证密码
+        if (!validateWarehousePassword(password)) {
+            // 密码验证失败
+            qCWarning(logData) << "进入系统设置密码验证失败";
+            QMessageBox::warning(this, "错误", "密码错误，无法进入系统设置！");
+            m_isVerifyingPassword = false;
+            return;
+        }
+        
+        // 密码验证成功，切换到系统设置标签页
+        qCInfo(logData) << "进入系统设置密码验证成功";
+        ui->tabWidget->blockSignals(true);  // 阻止信号，避免再次触发验证
+        ui->tabWidget->setCurrentIndex(systemSettingsIndex);
+        ui->tabWidget->blockSignals(false);
+        m_isVerifyingPassword = false;
+    } else {
+        // 不是切换到系统设置标签页，保存当前索引作为上一个标签页
+        m_previousTabIndex = index;
+    }
+    
     // 当切换标签页时，禁用库区表格编辑权限
     if (m_warehouseEditEnabled) {
         qCInfo(logData) << "标签页切换，禁用库区表格编辑权限";
         setWarehouseTableEditable(false);
+    }
+    
+    // 当切换标签页时，禁用车型表格编辑权限
+    if (m_modelEditEnabled) {
+        qCInfo(logData) << "标签页切换，禁用车型表格编辑权限";
+        m_modelEditEnabled = false;
+        ui->tableWidget_models->setEditTriggers(QAbstractItemView::NoEditTriggers);
     }
 }
 

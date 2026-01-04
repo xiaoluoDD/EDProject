@@ -56,6 +56,9 @@ public:
     MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
 
+protected:
+    void closeEvent(QCloseEvent *event) override;  // 重写关闭事件，需要密码验证
+
 private slots:
     void onAddRecord();
     void onClearTable();
@@ -77,7 +80,7 @@ private slots:
     void onED3PositionDoubleClicked(int position);  // ED3位置双击处理
     void onAddModel();
     void onClearModels();
-    void onEditModelsToggled(bool checked);  // 修改车型按钮切换
+    void onEditModelsClicked();  // 修改车型按钮点击（需要密码验证）
     void onModelCellChanged(int row, int column);  // 车型表格单元格变化
     void onModelAdded(const ModelManager::ModelInfo &model);
     void onModelRemoved(const QString &code);
@@ -267,6 +270,8 @@ private:
     bool m_warehouseEditEnabled;  // 库区表格是否可编辑
     QString m_warehousePassword;  // 库区管理密码（从数据库加载，用户设置的密码）
     static const QString DEFAULT_WAREHOUSE_PASSWORD;  // 默认密码（底层不可修改）
+    int m_previousTabIndex;  // 上一个标签页索引（用于系统设置密码验证失败时切换回去）
+    bool m_isVerifyingPassword;  // 是否正在验证密码（避免递归调用）
     
     // 车型管理编辑权限
     bool m_modelEditEnabled;  // 车型表格是否可编辑
