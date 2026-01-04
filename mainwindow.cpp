@@ -358,6 +358,9 @@ void MainWindow::setupConnections()
     connect(ui->pushButton_summary_search, &QPushButton::clicked, this, &MainWindow::onSummarySearchClicked);
     connect(ui->pushButton_summary_filter_clear, &QPushButton::clicked, this, &MainWindow::onSummaryFilterCleared);
     
+    // 历史记录搜索连接
+    connect(ui->pushButton_history_search, &QPushButton::clicked, this, &MainWindow::onHistorySearchClicked);
+    
     // BACKUP复选框连接 - 控制车型下拉框的启用状态
     connect(ui->checkBox_assembly_backup, &QCheckBox::toggled, this, [this](bool checked) {
         ui->comboBox_assembly_model->setEnabled(checked);
@@ -473,6 +476,13 @@ void MainWindow::setupTable()
     // 设置总装记录表格
     setupAssemblyTable();
     
+    // 初始化历史记录时间选择器（默认设置为今天）
+    QDateTime now = QDateTime::currentDateTime();
+    QDateTime startOfDay = QDateTime(now.date(), QTime(0, 0, 0));
+    QDateTime endOfDay = QDateTime(now.date(), QTime(23, 59, 59));
+    ui->dateTimeEdit_history_start->setDateTime(startOfDay);
+    ui->dateTimeEdit_history_end->setDateTime(endOfDay);
+    
     // 初始化汇总统计筛选条件
     m_summaryStartTime = QDateTime();
     m_summaryEndTime = QDateTime();
@@ -480,7 +490,6 @@ void MainWindow::setupTable()
     m_summarySearchPerformed = false;
     
     // 初始化汇总统计日期时间选择器
-    QDateTime now = QDateTime::currentDateTime();
     QDateTime yesterday = now.addDays(-1);  // 前一天
     // 开始时间设置为前一天，结束时间设置为当前时间
     ui->dateTimeEdit_summary_start->setDateTime(yesterday);
@@ -7109,6 +7118,277 @@ void MainWindow::sendAgtDataToClients(const QByteArray &data)
                        .arg(successCount).arg(failCount);
     } else {
         qCWarning(logData) << QString("AGT数据发送失败，所有客户端都无法发送");
+    }
+}
+
+// 历史记录搜索功能实现
+void MainWindow::onHistorySearchClicked()
+{
+    qCInfo(logData) << "历史记录搜索按钮被点击";
+    
+    // 获取时间范围
+    QDateTime startTime = ui->dateTimeEdit_history_start->dateTime();
+    QDateTime endTime = ui->dateTimeEdit_history_end->dateTime();
+    
+    // 验证时间范围
+    if (startTime > endTime) {
+        QMessageBox::warning(this, "警告", "开始时间不能大于结束时间！");
+        return;
+    }
+    
+    // 清空历史记录表格
+    ui->tableWidget_history_records->setRowCount(0);
+    
+    // 根据选择的记录类型加载数据
+    if (ui->radioButton_agt_slot_history->isChecked()) {
+        // 加载AGT滑槽记录
+        QList<AgtSlotRecord> records = m_database->loadAgtSlotRecordsByTimeRange(startTime, endTime);
+        
+        // 设置表格列
+        QStringList headers;
+        headers << "记录时间" << "滑槽号" << "车型代码" << "车型名称" << "状态";
+        ui->tableWidget_history_records->setColumnCount(headers.size());
+        ui->tableWidget_history_records->setHorizontalHeaderLabels(headers);
+        
+        // 设置列宽（记录时间列宽一点，确保完整显示）
+        ui->tableWidget_history_records->setColumnWidth(0, 180);  // 记录时间
+        ui->tableWidget_history_records->setColumnWidth(1, 80);   // 滑槽号
+        ui->tableWidget_history_records->setColumnWidth(2, 100);  // 车型代码
+        ui->tableWidget_history_records->setColumnWidth(3, 150);  // 车型名称
+        ui->tableWidget_history_records->setColumnWidth(4, 100);  // 状态
+        
+        // 填充数据
+        for (const AgtSlotRecord &record : records) {
+            int row = ui->tableWidget_history_records->rowCount();
+            ui->tableWidget_history_records->insertRow(row);
+            
+            ui->tableWidget_history_records->setItem(row, 0, new QTableWidgetItem(record.recordTime.toString("yyyy-MM-dd HH:mm:ss")));
+            ui->tableWidget_history_records->setItem(row, 1, new QTableWidgetItem(QString::number(record.slotNumber)));
+            ui->tableWidget_history_records->setItem(row, 2, new QTableWidgetItem(record.modelCode));
+            ui->tableWidget_history_records->setItem(row, 3, new QTableWidgetItem(record.modelName));
+            ui->tableWidget_history_records->setItem(row, 4, new QTableWidgetItem(record.status));
+        }
+        
+        qCInfo(logData) << QString("加载了%1条AGT滑槽记录").arg(records.size());
+        
+        // 更新统计信息
+        updateHistoryStatistics(records);
+        
+    } else if (ui->radioButton_ed_data_history->isChecked()) {
+        // 加载电泳数据记录（ED2和ED3合并）
+        QList<TrayRecord> ed2Records = m_database->loadTrayRecordsByTimeRange(startTime, endTime, "ED2");
+        QList<TrayRecord> ed3Records = m_database->loadTrayRecordsByTimeRange(startTime, endTime, "ED3");
+        
+        // 设置表格列
+        QStringList headers;
+        headers << "记录时间" << "产线" << "位置" << "车型代码" << "车型名称" << "数量" << "状态";
+        ui->tableWidget_history_records->setColumnCount(headers.size());
+        ui->tableWidget_history_records->setHorizontalHeaderLabels(headers);
+        
+        // 填充ED2数据
+        for (const TrayRecord &record : ed2Records) {
+            int row = ui->tableWidget_history_records->rowCount();
+            ui->tableWidget_history_records->insertRow(row);
+            
+            ui->tableWidget_history_records->setItem(row, 0, new QTableWidgetItem(record.recordTime.toString("yyyy-MM-dd HH:mm:ss")));
+            ui->tableWidget_history_records->setItem(row, 1, new QTableWidgetItem("ED2"));
+            ui->tableWidget_history_records->setItem(row, 2, new QTableWidgetItem(record.position));
+            ui->tableWidget_history_records->setItem(row, 3, new QTableWidgetItem(record.modelCode));
+            ui->tableWidget_history_records->setItem(row, 4, new QTableWidgetItem(record.modelType));
+            ui->tableWidget_history_records->setItem(row, 5, new QTableWidgetItem(QString::number(record.quantity)));
+            ui->tableWidget_history_records->setItem(row, 6, new QTableWidgetItem(record.status));
+        }
+        
+        // 填充ED3数据
+        for (const TrayRecord &record : ed3Records) {
+            int row = ui->tableWidget_history_records->rowCount();
+            ui->tableWidget_history_records->insertRow(row);
+            
+            ui->tableWidget_history_records->setItem(row, 0, new QTableWidgetItem(record.recordTime.toString("yyyy-MM-dd HH:mm:ss")));
+            ui->tableWidget_history_records->setItem(row, 1, new QTableWidgetItem("ED3"));
+            ui->tableWidget_history_records->setItem(row, 2, new QTableWidgetItem(record.position));
+            ui->tableWidget_history_records->setItem(row, 3, new QTableWidgetItem(record.modelCode));
+            ui->tableWidget_history_records->setItem(row, 4, new QTableWidgetItem(record.modelType));
+            ui->tableWidget_history_records->setItem(row, 5, new QTableWidgetItem(QString::number(record.quantity)));
+            ui->tableWidget_history_records->setItem(row, 6, new QTableWidgetItem(record.status));
+        }
+        
+        qCInfo(logData) << QString("加载了%1条ED2记录和%2条ED3记录").arg(ed2Records.size()).arg(ed3Records.size());
+        
+        // 更新统计信息
+        QList<TrayRecord> allRecords = ed2Records + ed3Records;
+        updateHistoryStatistics(allRecords);
+        
+    } else if (ui->radioButton_assembly_history->isChecked()) {
+        // 加载总装记录
+        QList<AssemblyRecord> records = m_database->loadAssemblyRecordsByTimeRange(startTime, endTime);
+        
+        // 设置表格列
+        QStringList headers;
+        headers << "记录时间" << "车型代码" << "车型名称";
+        ui->tableWidget_history_records->setColumnCount(headers.size());
+        ui->tableWidget_history_records->setHorizontalHeaderLabels(headers);
+        
+        // 填充数据
+        for (const AssemblyRecord &record : records) {
+            int row = ui->tableWidget_history_records->rowCount();
+            ui->tableWidget_history_records->insertRow(row);
+            
+            ui->tableWidget_history_records->setItem(row, 0, new QTableWidgetItem(record.recordDateTime.toString("yyyy-MM-dd HH:mm:ss")));
+            ui->tableWidget_history_records->setItem(row, 1, new QTableWidgetItem(record.modelCode));
+            ui->tableWidget_history_records->setItem(row, 2, new QTableWidgetItem(record.modelName));
+        }
+        
+        qCInfo(logData) << QString("加载了%1条总装记录").arg(records.size());
+        
+        // 更新统计信息
+        updateHistoryStatistics(records);
+    }
+    
+    statusBar()->showMessage(QString("搜索完成，共%1条记录").arg(ui->tableWidget_history_records->rowCount()), 3000);
+}
+
+// 更新历史记录统计信息（AGT滑槽记录）
+void MainWindow::updateHistoryStatistics(const QList<AgtSlotRecord> &records)
+{
+    // 清空统计表格
+    ui->tableWidget_statistics->setRowCount(0);
+    
+    // 设置统计表格列头（车型代码、车型名称、4种状态）
+    QStringList headers;
+    headers << "车型代码" << "车型名称" << "实托盘搬入" << "实托盘搬出" << "空托盘搬入" << "空托盘搬出";
+    ui->tableWidget_statistics->setColumnCount(headers.size());
+    ui->tableWidget_statistics->setHorizontalHeaderLabels(headers);
+    
+    // 统计每个车型的4种状态数量
+    // 使用车型代码作为key，存储该车型的4种状态数量
+    QMap<QString, QMap<QString, int>> modelStatusCounts;  // 车型代码 -> (状态 -> 数量)
+    QMap<QString, QString> modelNames;  // 车型代码 -> 车型名称
+    
+    for (const AgtSlotRecord &record : records) {
+        QString modelCode = record.modelCode;
+        QString modelName = record.modelName;
+        QString status = record.status;
+        
+        // 保存车型名称
+        if (!modelNames.contains(modelCode)) {
+            modelNames[modelCode] = modelName;
+        }
+        
+        // 统计该车型该状态的数量
+        modelStatusCounts[modelCode][status]++;
+    }
+    
+    // 填充统计表格
+    for (auto it = modelStatusCounts.begin(); it != modelStatusCounts.end(); ++it) {
+        QString modelCode = it.key();
+        QString modelName = modelNames[modelCode];
+        QMap<QString, int> statusCounts = it.value();
+        
+        int row = ui->tableWidget_statistics->rowCount();
+        ui->tableWidget_statistics->insertRow(row);
+        
+        // 车型代码
+        ui->tableWidget_statistics->setItem(row, 0, new QTableWidgetItem(modelCode));
+        // 车型名称
+        ui->tableWidget_statistics->setItem(row, 1, new QTableWidgetItem(modelName));
+        // 4种状态的数量
+        ui->tableWidget_statistics->setItem(row, 2, new QTableWidgetItem(QString::number(statusCounts.value("实托盘搬入", 0))));
+        ui->tableWidget_statistics->setItem(row, 3, new QTableWidgetItem(QString::number(statusCounts.value("实托盘搬出", 0))));
+        ui->tableWidget_statistics->setItem(row, 4, new QTableWidgetItem(QString::number(statusCounts.value("空托盘搬入", 0))));
+        ui->tableWidget_statistics->setItem(row, 5, new QTableWidgetItem(QString::number(statusCounts.value("空托盘搬出", 0))));
+    }
+}
+
+// 更新历史记录统计信息（电泳数据记录）
+void MainWindow::updateHistoryStatistics(const QList<TrayRecord> &records)
+{
+    // 清空统计表格
+    ui->tableWidget_statistics->setRowCount(0);
+    
+    // 设置统计表格列头（车型代码、车型名称、3种状态）
+    QStringList headers;
+    headers << "车型代码" << "车型名称" << "进入" << "取出" << "异常";
+    ui->tableWidget_statistics->setColumnCount(headers.size());
+    ui->tableWidget_statistics->setHorizontalHeaderLabels(headers);
+    
+    // 统计每个车型的3种状态数量
+    // 使用车型代码作为key，存储该车型的3种状态数量
+    QMap<QString, QMap<QString, int>> modelStatusCounts;  // 车型代码 -> (状态 -> 数量)
+    QMap<QString, QString> modelNames;  // 车型代码 -> 车型名称
+    
+    for (const TrayRecord &record : records) {
+        QString modelCode = record.modelCode;
+        QString modelName = record.modelType;
+        QString status = record.status;
+        
+        // 保存车型名称
+        if (!modelNames.contains(modelCode)) {
+            modelNames[modelCode] = modelName;
+        }
+        
+        // 统计该车型该状态的数量
+        modelStatusCounts[modelCode][status]++;
+    }
+    
+    // 填充统计表格
+    for (auto it = modelStatusCounts.begin(); it != modelStatusCounts.end(); ++it) {
+        QString modelCode = it.key();
+        QString modelName = modelNames[modelCode];
+        QMap<QString, int> statusCounts = it.value();
+        
+        int row = ui->tableWidget_statistics->rowCount();
+        ui->tableWidget_statistics->insertRow(row);
+        
+        // 车型代码
+        ui->tableWidget_statistics->setItem(row, 0, new QTableWidgetItem(modelCode));
+        // 车型名称
+        ui->tableWidget_statistics->setItem(row, 1, new QTableWidgetItem(modelName));
+        // 3种状态的数量
+        ui->tableWidget_statistics->setItem(row, 2, new QTableWidgetItem(QString::number(statusCounts.value("进入", 0))));
+        ui->tableWidget_statistics->setItem(row, 3, new QTableWidgetItem(QString::number(statusCounts.value("取出", 0))));
+        ui->tableWidget_statistics->setItem(row, 4, new QTableWidgetItem(QString::number(statusCounts.value("异常", 0))));
+    }
+}
+
+// 更新历史记录统计信息（总装记录）
+void MainWindow::updateHistoryStatistics(const QList<AssemblyRecord> &records)
+{
+    // 清空统计表格
+    ui->tableWidget_statistics->setRowCount(0);
+    
+    // 设置统计表格列头（默认方式：车型代码、车型名称、统计数量）
+    QStringList headers;
+    headers << "车型代码" << "车型名称" << "统计数量";
+    ui->tableWidget_statistics->setColumnCount(headers.size());
+    ui->tableWidget_statistics->setHorizontalHeaderLabels(headers);
+    
+    // 统计每个车型的数量
+    QMap<QString, int> modelCounts;  // 车型代码 -> 数量
+    QMap<QString, QString> modelNames;  // 车型代码 -> 车型名称
+    
+    for (const AssemblyRecord &record : records) {
+        QString modelCode = record.modelCode;
+        QString modelName = record.modelName;
+        
+        modelCounts[modelCode]++;
+        if (!modelNames.contains(modelCode)) {
+            modelNames[modelCode] = modelName;
+        }
+    }
+    
+    // 填充统计表格
+    for (auto it = modelCounts.begin(); it != modelCounts.end(); ++it) {
+        QString modelCode = it.key();
+        int count = it.value();
+        QString modelName = modelNames[modelCode];
+        
+        int row = ui->tableWidget_statistics->rowCount();
+        ui->tableWidget_statistics->insertRow(row);
+        
+        ui->tableWidget_statistics->setItem(row, 0, new QTableWidgetItem(modelCode));
+        ui->tableWidget_statistics->setItem(row, 1, new QTableWidgetItem(modelName));
+        ui->tableWidget_statistics->setItem(row, 2, new QTableWidgetItem(QString::number(count)));
     }
 }
 

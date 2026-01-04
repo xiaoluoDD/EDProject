@@ -99,6 +99,7 @@ private slots:
     void onEditWarehouseClicked();  // 修改数量按钮点击
     void onChangePasswordClicked();  // 修改密码按钮点击
     void onResetPasswordClicked();  // 重置密码按钮点击
+    void onHistorySearchClicked();  // 历史记录搜索按钮点击
     void onTcpConnected();
     void onTcpDisconnected();
     void onTcpDataReceived(const QByteArray &data);
@@ -190,6 +191,9 @@ private:
     void loadAgtSlotRecordsFromDatabase();  // 从数据库加载AGT滑槽记录
     void addAgtSlotRecordToTable(const AgtSlotRecord &record);  // 添加AGT滑槽记录到表格
     void saveAgtSlotRecordToDatabase(const AgtSlotRecord &record);  // 保存AGT滑槽记录到数据库
+    void updateHistoryStatistics(const QList<AgtSlotRecord> &records);  // 更新历史记录统计信息（AGT滑槽）
+    void updateHistoryStatistics(const QList<TrayRecord> &records);  // 更新历史记录统计信息（电泳数据）
+    void updateHistoryStatistics(const QList<AssemblyRecord> &records);  // 更新历史记录统计信息（总装数据）
     void setupAssemblyTable();  // 设置总装记录表格
     void loadAssemblyRecordsFromDatabase();  // 从数据库加载总装记录
     void addAssemblyRecordToTable(const AssemblyRecord &record);  // 添加总装记录到表格
