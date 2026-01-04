@@ -6939,10 +6939,13 @@ void MainWindow::sendWarehouseInfoToServer()
         warehouseObj["modelCode"] = warehouse.modelCode;
         warehouseObj["modelName"] = warehouse.modelName;
         warehouseObj["maxStockPerUnit"] = warehouse.maxStockPerUnit;
-        warehouseObj["minStockPerUnit"] = warehouse.minStockPerUnit;
         warehouseObj["standardStockPerUnit"] = warehouse.standardStockPerUnit;
+        warehouseObj["minStockPerUnit"] = warehouse.minStockPerUnit;
+        warehouseObj["alertStockPerUnit"] = warehouse.alertStockPerUnit;
         warehouseObj["quantity"] = warehouse.quantity;
+        warehouseObj["edLineCount"] = warehouse.edLineCount;
         warehouseObj["fullTrayCount"] = warehouse.fullTrayCount;
+        warehouseObj["totalCount"] = warehouse.edLineCount + warehouse.fullTrayCount;  // 合计 = ED线 + 实托盘
         warehouseObj["emptyTrayCount"] = warehouse.emptyTrayCount;
         warehouseObj["backupStockPerUnit"] = warehouse.backupStockPerUnit;
         warehousesArray.append(warehouseObj);
