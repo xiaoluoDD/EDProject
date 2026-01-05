@@ -313,6 +313,7 @@ void MainWindow::setupConnections()
     connect(ui->pushButton_save_database_config, &QPushButton::clicked, this, &MainWindow::onSaveDatabaseConfig);
     connect(ui->pushButton_test_database_connection, &QPushButton::clicked, this, &MainWindow::onTestDatabaseConnection);
     connect(ui->pushButton_delete_records, &QPushButton::clicked, this, &MainWindow::onDeleteRecordsBeforeDate);
+    connect(ui->pushButton_save_shift_settings, &QPushButton::clicked, this, &MainWindow::onSaveShiftSettings);
     connect(ui->pushButton_edit_warehouse, &QPushButton::clicked, this, &MainWindow::onEditWarehouseClicked);
     connect(ui->pushButton_change_password, &QPushButton::clicked, this, &MainWindow::onChangePasswordClicked);
     connect(ui->pushButton_reset_password, &QPushButton::clicked, this, &MainWindow::onResetPasswordClicked);
@@ -476,6 +477,14 @@ void MainWindow::setupTable()
     // 设置总装记录表格
     setupAssemblyTable();
     
+    // 设置历史记录表格属性（禁用排序，只使用筛选功能）
+    ui->tableWidget_history_records->setSortingEnabled(false);
+    ui->tableWidget_statistics->setSortingEnabled(false);
+    
+    // 设置删除历史记录和班次时间设置区域各占一半宽度
+    ui->horizontalLayout_delete_and_shift->setStretchFactor(ui->groupBox_delete_records, 1);
+    ui->horizontalLayout_delete_and_shift->setStretchFactor(ui->groupBox_shift_settings, 1);
+    
     // 初始化历史记录时间选择器（默认设置为今天）
     QDateTime now = QDateTime::currentDateTime();
     QDateTime startOfDay = QDateTime(now.date(), QTime(0, 0, 0));
@@ -551,6 +560,10 @@ void MainWindow::setupTableFilter()
     connect(ui->tableWidget_assembly->horizontalHeader(), &QHeaderView::sectionClicked, 
             this, &MainWindow::onAssemblyTableHeaderClicked);
     
+    // 连接历史记录表格表头点击信号
+    connect(ui->tableWidget_history_records->horizontalHeader(), &QHeaderView::sectionClicked, 
+            this, &MainWindow::onHistoryTableHeaderClicked);
+    
     qCInfo(logUI) << "表格筛选功能已初始化";
 }
 
@@ -591,6 +604,11 @@ void MainWindow::onAgtSlotTableHeaderClicked(int column)
 void MainWindow::onAssemblyTableHeaderClicked(int column)
 {
     showFilterMenu(ui->tableWidget_assembly, column);
+}
+
+void MainWindow::onHistoryTableHeaderClicked(int column)
+{
+    showFilterMenu(ui->tableWidget_history_records, column);
 }
 
 void MainWindow::showFilterMenu(QTableWidget *table, int column)
@@ -805,6 +823,8 @@ QMap<int, QString>* MainWindow::getFiltersForTable(QTableWidget *table)
         return &m_agtSlotEmptyOutFilters;
     } else if (table == ui->tableWidget_assembly) {
         return &m_assemblyFilters;
+    } else if (table == ui->tableWidget_history_records) {
+        return &m_historyFilters;
     }
     return nullptr;
 }
@@ -2500,6 +2520,8 @@ void MainWindow::onConnectToServer()
 void MainWindow::onDisconnectFromServer()
 {
     qCInfo(logData) << "用户请求断开PLC连接";
+    // 停止自动重连
+    m_tcpWorkerThread->stopAutoReconnect();
     m_tcpWorkerThread->disconnectFromServer();
 }
 
@@ -2667,6 +2689,89 @@ void MainWindow::onTestDatabaseConnection()
     
     // 移除测试连接
     QSqlDatabase::removeDatabase("TestConnection");
+}
+
+void MainWindow::onSaveShiftSettings()
+{
+    qCInfo(logData) << "保存班次时间设置";
+    
+    // 获取早班时间
+    QTime dayShiftStart = ui->timeEdit_day_shift_start->time();
+    QTime dayShiftEnd = ui->timeEdit_day_shift_end->time();
+    
+    // 获取晚班时间
+    QTime nightShiftStart = ui->timeEdit_night_shift_start->time();
+    QTime nightShiftEnd = ui->timeEdit_night_shift_end->time();
+    
+    // 验证早班时间设置（同一天，开始时间必须小于结束时间）
+    if (dayShiftStart >= dayShiftEnd) {
+        QMessageBox::warning(this, "警告", "早班开始时间必须小于结束时间！");
+        return;
+    }
+    
+    // 验证晚班时间设置（允许跨天，如果结束时间小于开始时间，说明是跨天的）
+    // 对于跨天的晚班，结束时间会小于开始时间（例如：17:30到07:15），这是正常的
+    // 但如果开始时间和结束时间相同，则无效
+    if (nightShiftStart == nightShiftEnd) {
+        QMessageBox::warning(this, "警告", "晚班开始时间和结束时间不能相同！");
+        return;
+    }
+    
+    // 保存到数据库
+    bool success = true;
+    success &= m_database->saveSystemConfig("day_shift_start", dayShiftStart.toString("HH:mm"));
+    success &= m_database->saveSystemConfig("day_shift_end", dayShiftEnd.toString("HH:mm"));
+    success &= m_database->saveSystemConfig("night_shift_start", nightShiftStart.toString("HH:mm"));
+    success &= m_database->saveSystemConfig("night_shift_end", nightShiftEnd.toString("HH:mm"));
+    
+    if (success) {
+        QMessageBox::information(this, "成功", "班次时间设置已保存！");
+        qCInfo(logData) << QString("班次时间设置已保存 - 早班: %1-%2, 晚班: %3-%4")
+                       .arg(dayShiftStart.toString("HH:mm"))
+                       .arg(dayShiftEnd.toString("HH:mm"))
+                       .arg(nightShiftStart.toString("HH:mm"))
+                       .arg(nightShiftEnd.toString("HH:mm"));
+    } else {
+        QMessageBox::critical(this, "错误", "保存班次时间设置失败！");
+        qCWarning(logData) << "保存班次时间设置失败";
+    }
+}
+
+void MainWindow::loadShiftSettings()
+{
+    qCInfo(logData) << "加载班次时间设置";
+    
+    // 从数据库加载早班时间（默认：07:15-17:30）
+    QString dayShiftStartStr = m_database->loadSystemConfig("day_shift_start", "07:15");
+    QString dayShiftEndStr = m_database->loadSystemConfig("day_shift_end", "17:30");
+    
+    // 从数据库加载晚班时间（默认：17:30-07:15）
+    QString nightShiftStartStr = m_database->loadSystemConfig("night_shift_start", "17:30");
+    QString nightShiftEndStr = m_database->loadSystemConfig("night_shift_end", "07:15");
+    
+    // 解析时间字符串
+    QTime dayShiftStart = QTime::fromString(dayShiftStartStr, "HH:mm");
+    QTime dayShiftEnd = QTime::fromString(dayShiftEndStr, "HH:mm");
+    QTime nightShiftStart = QTime::fromString(nightShiftStartStr, "HH:mm");
+    QTime nightShiftEnd = QTime::fromString(nightShiftEndStr, "HH:mm");
+    
+    // 如果解析失败，使用默认值
+    if (!dayShiftStart.isValid()) dayShiftStart = QTime(7, 15);
+    if (!dayShiftEnd.isValid()) dayShiftEnd = QTime(17, 30);
+    if (!nightShiftStart.isValid()) nightShiftStart = QTime(17, 30);
+    if (!nightShiftEnd.isValid()) nightShiftEnd = QTime(7, 15);
+    
+    // 设置到UI
+    ui->timeEdit_day_shift_start->setTime(dayShiftStart);
+    ui->timeEdit_day_shift_end->setTime(dayShiftEnd);
+    ui->timeEdit_night_shift_start->setTime(nightShiftStart);
+    ui->timeEdit_night_shift_end->setTime(nightShiftEnd);
+    
+    qCInfo(logData) << QString("班次时间设置已加载 - 早班: %1-%2, 晚班: %3-%4")
+                   .arg(dayShiftStart.toString("HH:mm"))
+                   .arg(dayShiftEnd.toString("HH:mm"))
+                   .arg(nightShiftStart.toString("HH:mm"))
+                   .arg(nightShiftEnd.toString("HH:mm"));
 }
 
 void MainWindow::onDeleteRecordsBeforeDate()
@@ -3330,6 +3435,9 @@ void MainWindow::loadDataFromDatabase()
     // 加载服务端配置
     loadServerConfigFromDatabase();
     
+    // 加载班次时间设置
+    loadShiftSettings();
+    
     // 加载库区数据
     loadWarehouseAreasFromDatabase();
     
@@ -3622,6 +3730,9 @@ void MainWindow::loadTcpConfigFromDatabase()
     if (config.serverPort > 0) {
         ui->spinBox_server_port->setValue(config.serverPort);
     }
+    
+    // 设置重连配置
+    m_tcpWorkerThread->setReconnectConfig(config.autoReconnect, config.reconnectInterval);
     
     // 自动连接TCP（如果配置有效）
     if (!config.serverHost.isEmpty() && config.serverPort > 0) {
@@ -7301,6 +7412,12 @@ void MainWindow::onHistorySearchClicked()
     
     // 清空历史记录表格
     ui->tableWidget_history_records->setRowCount(0);
+    
+    // 清除筛选条件（因为表格结构可能改变，列数不同）
+    clearFilter(ui->tableWidget_history_records);
+    m_historyFilters.clear();
+    // 更新表头样式，移除筛选标记
+    updateTableHeaderStyle(ui->tableWidget_history_records);
     
     // 根据选择的记录类型加载数据
     if (ui->radioButton_agt_slot_history->isChecked()) {

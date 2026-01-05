@@ -1126,7 +1126,7 @@
               <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
              </property>
              <property name="sortingEnabled">
-              <bool>true</bool>
+              <bool>false</bool>
              </property>
              <attribute name="horizontalHeaderStretchLastSection">
               <bool>true</bool>
@@ -1151,7 +1151,7 @@
               <enum>QAbstractItemView::SelectionBehavior::SelectRows</enum>
              </property>
              <property name="sortingEnabled">
-              <bool>true</bool>
+              <bool>false</bool>
              </property>
              <attribute name="horizontalHeaderStretchLastSection">
               <bool>true</bool>
@@ -1584,71 +1584,186 @@
          </widget>
         </item>
         <item>
-         <widget class="QGroupBox" name="groupBox_delete_records">
-          <property name="title">
-           <string>删除历史记录</string>
-          </property>
-          <layout class="QVBoxLayout" name="verticalLayout_delete_records">
-           <item>
-            <layout class="QHBoxLayout" name="horizontalLayout_delete_date">
+         <layout class="QHBoxLayout" name="horizontalLayout_delete_and_shift">
+          <item>
+           <widget class="QGroupBox" name="groupBox_delete_records">
+            <property name="visible">
+             <bool>false</bool>
+            </property>
+            <property name="title">
+             <string>删除历史记录</string>
+            </property>
+            <layout class="QVBoxLayout" name="verticalLayout_delete_records">
              <item>
-              <widget class="QLabel" name="label_delete_date">
-               <property name="text">
-                <string>删除日期以前的记录:</string>
-               </property>
-              </widget>
+              <layout class="QHBoxLayout" name="horizontalLayout_delete_date">
+               <item>
+                <widget class="QLabel" name="label_delete_date">
+                 <property name="text">
+                  <string>删除日期以前的记录:</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QDateEdit" name="dateEdit_delete_date">
+                 <property name="calendarPopup">
+                  <bool>true</bool>
+                 </property>
+                 <property name="date">
+                  <date>
+                   <year>2025</year>
+                   <month>1</month>
+                   <day>1</day>
+                  </date>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <spacer name="horizontalSpacer_delete">
+                 <property name="orientation">
+                  <enum>Qt::Orientation::Horizontal</enum>
+                 </property>
+                 <property name="sizeHint" stdset="0">
+                  <size>
+                   <width>40</width>
+                   <height>20</height>
+                  </size>
+                 </property>
+                </spacer>
+               </item>
+               <item>
+                <widget class="QPushButton" name="pushButton_delete_records">
+                 <property name="text">
+                  <string>删除记录</string>
+                 </property>
+                </widget>
+               </item>
+              </layout>
              </item>
              <item>
-              <widget class="QDateEdit" name="dateEdit_delete_date">
-               <property name="calendarPopup">
+              <widget class="QLabel" name="label_delete_hint">
+               <property name="styleSheet">
+                <string>QLabel { color: #666; font-size: 10px; }</string>
+               </property>
+               <property name="text">
+                <string>提示: 将删除选中日期之前的所有ED2和ED3记录（不包括选中日期当天的记录）</string>
+               </property>
+               <property name="wordWrap">
                 <bool>true</bool>
-               </property>
-               <property name="date">
-                <date>
-                 <year>2025</year>
-                 <month>1</month>
-                 <day>1</day>
-                </date>
-               </property>
-              </widget>
-             </item>
-             <item>
-              <spacer name="horizontalSpacer_delete">
-               <property name="orientation">
-                <enum>Qt::Orientation::Horizontal</enum>
-               </property>
-               <property name="sizeHint" stdset="0">
-                <size>
-                 <width>40</width>
-                 <height>20</height>
-                </size>
-               </property>
-              </spacer>
-             </item>
-             <item>
-              <widget class="QPushButton" name="pushButton_delete_records">
-               <property name="text">
-                <string>删除记录</string>
                </property>
               </widget>
              </item>
             </layout>
-           </item>
-           <item>
-            <widget class="QLabel" name="label_delete_hint">
-             <property name="styleSheet">
-              <string>QLabel { color: #666; font-size: 10px; }</string>
-             </property>
-             <property name="text">
-              <string>提示: 将删除选中日期之前的所有ED2和ED3记录（不包括选中日期当天的记录）</string>
-             </property>
-             <property name="wordWrap">
-              <bool>true</bool>
-             </property>
-            </widget>
-           </item>
-          </layout>
-         </widget>
+           </widget>
+          </item>
+          <item>
+           <widget class="QGroupBox" name="groupBox_shift_settings">
+            <property name="title">
+             <string>班次时间设置</string>
+            </property>
+            <layout class="QVBoxLayout" name="verticalLayout_shift_settings">
+             <item>
+              <layout class="QHBoxLayout" name="horizontalLayout_day_shift">
+               <item>
+                <widget class="QLabel" name="label_day_shift">
+                 <property name="text">
+                  <string>早班时间:</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QTimeEdit" name="timeEdit_day_shift_start">
+                 <property name="displayFormat">
+                  <string>HH:mm</string>
+                 </property>
+                 <property name="time">
+                  <time>
+                   <hour>7</hour>
+                   <minute>15</minute>
+                   <second>0</second>
+                  </time>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QLabel" name="label_day_shift_to">
+                 <property name="text">
+                  <string>至</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QTimeEdit" name="timeEdit_day_shift_end">
+                 <property name="displayFormat">
+                  <string>HH:mm</string>
+                 </property>
+                 <property name="time">
+                  <time>
+                   <hour>17</hour>
+                   <minute>30</minute>
+                   <second>0</second>
+                  </time>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
+             <item>
+              <layout class="QHBoxLayout" name="horizontalLayout_night_shift">
+               <item>
+                <widget class="QLabel" name="label_night_shift">
+                 <property name="text">
+                  <string>晚班时间:</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QTimeEdit" name="timeEdit_night_shift_start">
+                 <property name="displayFormat">
+                  <string>HH:mm</string>
+                 </property>
+                 <property name="time">
+                  <time>
+                   <hour>17</hour>
+                   <minute>30</minute>
+                   <second>0</second>
+                  </time>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QLabel" name="label_night_shift_to">
+                 <property name="text">
+                  <string>至</string>
+                 </property>
+                </widget>
+               </item>
+               <item>
+                <widget class="QTimeEdit" name="timeEdit_night_shift_end">
+                 <property name="displayFormat">
+                  <string>HH:mm</string>
+                 </property>
+                 <property name="time">
+                  <time>
+                   <hour>7</hour>
+                   <minute>15</minute>
+                   <second>0</second>
+                  </time>
+                 </property>
+                </widget>
+               </item>
+              </layout>
+             </item>
+             <item>
+              <widget class="QPushButton" name="pushButton_save_shift_settings">
+               <property name="text">
+                <string>保存设置</string>
+               </property>
+              </widget>
+             </item>
+            </layout>
+           </widget>
+          </item>
+         </layout>
         </item>
         <item>
          <widget class="QGroupBox" name="groupBox_password_settings">

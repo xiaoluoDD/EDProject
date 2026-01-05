@@ -96,10 +96,13 @@ private slots:
     void onSaveDatabaseConfig();  // 保存数据库配置到配置文件
     void onTestDatabaseConnection();  // 测试数据库连接
     void onDeleteRecordsBeforeDate();
+    void onSaveShiftSettings();  // 保存班次时间设置
+    void loadShiftSettings();  // 加载班次时间设置
     void onEditWarehouseClicked();  // 修改数量按钮点击
     void onChangePasswordClicked();  // 修改密码按钮点击
     void onResetPasswordClicked();  // 重置密码按钮点击
     void onHistorySearchClicked();  // 历史记录搜索按钮点击
+    void onHistoryTableHeaderClicked(int column);  // 历史记录表格表头点击
     void onTcpConnected();
     void onTcpDisconnected();
     void onTcpDataReceived(const QByteArray &data);
@@ -273,6 +276,7 @@ private:
     QMap<int, QString> m_agtSlotEmptyInFilters;  // AGT滑槽空托盘搬入表格的筛选条件
     QMap<int, QString> m_agtSlotEmptyOutFilters;  // AGT滑槽空托盘搬出表格的筛选条件
     QMap<int, QString> m_assemblyFilters;  // 总装记录表格的筛选条件（列索引 -> 筛选值）
+    QMap<int, QString> m_historyFilters;  // 历史记录表格的筛选条件（列索引 -> 筛选值）
     
     // 汇总统计独立筛选条件（与表格筛选分离）
     QDateTime m_summaryStartTime;  // 汇总统计的开始时间筛选条件
