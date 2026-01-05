@@ -261,6 +261,56 @@ void MainWindow::setupConnections()
                 warehouse.emptyTrayCount = emptyTrayItem->text().toInt();
                 warehouse.backupStockPerUnit = backupStockItem->text().toInt();
                 
+                // 特殊处理：如果修改的是空托盘列（列10），且车型是31311或31312，需要合并到31310
+                if (column == 10 && (warehouse.modelCode == "31311" || warehouse.modelCode == "31312")) {
+                    // 获取31310的库区数据
+                    QList<WarehouseArea> allWarehouses = m_database->loadWarehouseAreas();
+                    WarehouseArea emptyTrayWarehouse;
+                    bool foundEmptyTray = false;
+                    
+                    for (const WarehouseArea &wh : allWarehouses) {
+                        if (wh.modelCode == "31310") {
+                            emptyTrayWarehouse = wh;
+                            foundEmptyTray = true;
+                            break;
+                        }
+                    }
+                    
+                    if (!foundEmptyTray) {
+                        // 如果找不到31310，创建一个新的记录
+                        QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+                        for (const auto &model : models) {
+                            if (model.code == "31310") {
+                                emptyTrayWarehouse.modelCode = "31310";
+                                emptyTrayWarehouse.modelName = model.name;
+                                emptyTrayWarehouse.quantity = 0;
+                                emptyTrayWarehouse.fullTrayCount = 0;
+                                emptyTrayWarehouse.emptyTrayCount = 0;
+                                break;
+                            }
+                        }
+                    }
+                    
+                    // 计算差值：新值 - 旧值（旧值应该是0，因为显示为0）
+                    int oldValue = 0;  // 31311和31312显示的空托盘始终为0
+                    int newValue = warehouse.emptyTrayCount;
+                    int delta = newValue - oldValue;
+                    
+                    // 更新31310的空托盘数量
+                    emptyTrayWarehouse.emptyTrayCount += delta;
+                    
+                    // 保存31310的更新
+                    if (m_database->saveWarehouseArea(emptyTrayWarehouse)) {
+                        qCInfo(logData) << QString("空托盘编辑（合并到31310） - 车型代码:%1, 空托盘变化:%2, 31310空托盘:%3")
+                                        .arg(warehouse.modelCode).arg(delta).arg(emptyTrayWarehouse.emptyTrayCount);
+                        updateWarehouseTableRow(emptyTrayWarehouse);
+                    }
+                    
+                    // 将31311或31312的空托盘重置为0（显示）
+                    warehouse.emptyTrayCount = 0;
+                    emptyTrayItem->setText("0");
+                }
+                
                 // 如果修改的是实托盘列（列8），根据实托盘数自动计算数量
                 if (column == 8) {
                     // 从车型管理获取绑定的数量
@@ -304,8 +354,8 @@ void MainWindow::setupConnections()
                                .arg(warehouse.edLineCount).arg(warehouse.fullTrayCount)
                                .arg(warehouse.emptyTrayCount).arg(totalCount);
                 
-                // 如果修改的是最大在库、最小在库或实托盘列，更新实托盘列的颜色
-                if (column == 2 || column == 3 || column == 8) {
+                // 如果修改的是最大在库、标准在库、最小在库、警戒在库或实托盘列，更新实托盘列的颜色
+                if (column == 2 || column == 3 || column == 4 || column == 5 || column == 8) {
                     updateFullTrayItemColor(row);
                 }
             }
@@ -4667,6 +4717,34 @@ void MainWindow::moveAllPositionsForward(const QString &lineName)
 }
 
 // 库区管理相关方法实现
+
+// 辅助函数：获取空托盘应该更新的车型代码（31311和31312的空托盘都算在31310上）
+QString MainWindow::getEmptyTrayModelCode(const QString &modelCode)
+{
+    // 如果是31311或31312，返回31310；否则返回原车型代码
+    if (modelCode == "31311" || modelCode == "31312") {
+        return "31310";
+    }
+    return modelCode;
+}
+
+// 辅助函数：获取空托盘应该更新的车型名称（31311和31312的空托盘都算在31310上）
+QString MainWindow::getEmptyTrayModelName(const QString &modelCode, const QString &modelName)
+{
+    // 如果是31311或31312，需要找到31310的车型名称
+    if (modelCode == "31311" || modelCode == "31312") {
+        QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+        for (const auto &model : models) {
+            if (model.code == "31310") {
+                return model.name;
+            }
+        }
+        // 如果找不到31310，返回原车型名称
+        return modelName;
+    }
+    return modelName;
+}
+
 void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
 {
     int row = ui->tableWidget_warehouse->rowCount();
@@ -4756,7 +4834,12 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
     ui->tableWidget_warehouse->setItem(row, 9, totalItem);
     
     // 空托盘（个）- 根据编辑权限设置是否可编辑
-    QTableWidgetItem *emptyTrayItem = new QTableWidgetItem(QString::number(warehouse.emptyTrayCount));
+    // 特殊处理：31311和31312的空托盘显示为0
+    int displayEmptyTrayCount = warehouse.emptyTrayCount;
+    if (warehouse.modelCode == "31311" || warehouse.modelCode == "31312") {
+        displayEmptyTrayCount = 0;  // 强制显示为0
+    }
+    QTableWidgetItem *emptyTrayItem = new QTableWidgetItem(QString::number(displayEmptyTrayCount));
     if (m_warehouseEditEnabled) {
         emptyTrayItem->setFlags(emptyTrayItem->flags() | Qt::ItemIsEditable);
     } else {
@@ -4910,9 +4993,14 @@ void MainWindow::updateWarehouseTableRow(const WarehouseArea &warehouse)
                 ui->tableWidget_warehouse->setItem(i, 9, totalItem);
             }
             // 更新空托盘数量
+            // 特殊处理：31311和31312的空托盘显示为0
             QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(i, 10);
+            int displayEmptyTrayCount = warehouse.emptyTrayCount;
+            if (warehouse.modelCode == "31311" || warehouse.modelCode == "31312") {
+                displayEmptyTrayCount = 0;  // 强制显示为0
+            }
             if (emptyTrayItem) {
-                emptyTrayItem->setText(QString::number(warehouse.emptyTrayCount));
+                emptyTrayItem->setText(QString::number(displayEmptyTrayCount));
             }
             // 更新备用在库/台
             QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(i, 11);
@@ -5243,13 +5331,17 @@ void MainWindow::updateWarehouseOnAgtEmptyTrayIn(const QString &modelName)
         return;
     }
     
+    // 特殊处理：31311和31312的空托盘都算在31310上
+    QString emptyTrayModelCode = getEmptyTrayModelCode(modelCode);
+    QString emptyTrayModelName = getEmptyTrayModelName(modelCode, modelName);
+    
     // 从数据库加载库区数据
     QList<WarehouseArea> warehouses = m_database->loadWarehouseAreas();
     WarehouseArea warehouse;
     bool found = false;
     
     for (const WarehouseArea &wh : warehouses) {
-        if (wh.modelCode == modelCode) {
+        if (wh.modelCode == emptyTrayModelCode) {
             warehouse = wh;
             found = true;
             break;
@@ -5258,8 +5350,8 @@ void MainWindow::updateWarehouseOnAgtEmptyTrayIn(const QString &modelName)
     
     if (!found) {
         // 如果库区中没有该车型，创建一个新的记录
-        warehouse.modelCode = modelCode;
-        warehouse.modelName = modelName;
+        warehouse.modelCode = emptyTrayModelCode;
+        warehouse.modelName = emptyTrayModelName;
         warehouse.quantity = 0;
         warehouse.fullTrayCount = 0;
         warehouse.emptyTrayCount = 0;
@@ -5272,7 +5364,7 @@ void MainWindow::updateWarehouseOnAgtEmptyTrayIn(const QString &modelName)
     if (warehouse.emptyTrayCount > 0) {
         warehouse.emptyTrayCount -= 1;
     } else {
-        qCWarning(logData) << QString("车型:%1的空托盘数量为0，无法减少").arg(modelName);
+        qCWarning(logData) << QString("车型:%1的空托盘数量为0，无法减少").arg(emptyTrayModelName);
         return;
     }
     
@@ -5284,6 +5376,19 @@ void MainWindow::updateWarehouseOnAgtEmptyTrayIn(const QString &modelName)
         
         // 更新表格显示
         updateWarehouseTableRow(warehouse);
+        
+        // 如果原车型是31311或31312，也需要更新它们的显示（显示空托盘为0）
+        if (modelCode == "31311" || modelCode == "31312") {
+            QList<WarehouseArea> allWarehouses = m_database->loadWarehouseAreas();
+            for (const WarehouseArea &wh : allWarehouses) {
+                if (wh.modelCode == modelCode) {
+                    WarehouseArea displayWarehouse = wh;
+                    displayWarehouse.emptyTrayCount = 0;  // 强制显示为0
+                    updateWarehouseTableRow(displayWarehouse);
+                    break;
+                }
+            }
+        }
     } else {
         qCWarning(logData) << "库区数据更新失败";
     }
@@ -5350,7 +5455,45 @@ void MainWindow::updateWarehouseOnAssembly(const QString &modelName)
     }
     
     // 3. 空托盘 +1（总装后产生一个空托盘）
-    warehouse.emptyTrayCount += 1;
+    // 特殊处理：31311和31312的空托盘都算在31310上
+    QString emptyTrayModelCode = getEmptyTrayModelCode(modelCode);
+    QString emptyTrayModelName = getEmptyTrayModelName(modelCode, modelName);
+    
+    // 如果原车型是31311或31312，需要更新31310的空托盘
+    if (emptyTrayModelCode != modelCode) {
+        // 从数据库加载31310的库区数据
+        QList<WarehouseArea> allWarehouses = m_database->loadWarehouseAreas();
+        WarehouseArea emptyTrayWarehouse;
+        bool foundEmptyTray = false;
+        
+        for (const WarehouseArea &wh : allWarehouses) {
+            if (wh.modelCode == emptyTrayModelCode) {
+                emptyTrayWarehouse = wh;
+                foundEmptyTray = true;
+                break;
+            }
+        }
+        
+        if (!foundEmptyTray) {
+            emptyTrayWarehouse.modelCode = emptyTrayModelCode;
+            emptyTrayWarehouse.modelName = emptyTrayModelName;
+            emptyTrayWarehouse.quantity = 0;
+            emptyTrayWarehouse.fullTrayCount = 0;
+            emptyTrayWarehouse.emptyTrayCount = 0;
+        }
+        
+        emptyTrayWarehouse.emptyTrayCount += 1;
+        
+        // 保存31310的空托盘更新
+        if (m_database->saveWarehouseArea(emptyTrayWarehouse)) {
+            qCInfo(logData) << QString("库区数据已更新（空托盘合并到31310） - 车型代码:%1, 车型名称:%2, 空托盘:%3(+1)")
+                            .arg(emptyTrayWarehouse.modelCode).arg(emptyTrayWarehouse.modelName)
+                            .arg(emptyTrayWarehouse.emptyTrayCount);
+            updateWarehouseTableRow(emptyTrayWarehouse);
+        }
+    } else {
+        warehouse.emptyTrayCount += 1;
+    }
     
     // 保存到数据库
     if (m_database->saveWarehouseArea(warehouse)) {
@@ -5361,6 +5504,13 @@ void MainWindow::updateWarehouseOnAssembly(const QString &modelName)
         
         // 更新表格显示
         updateWarehouseTableRow(warehouse);
+        
+        // 如果原车型是31311或31312，也需要更新它们的显示（显示空托盘为0）
+        if (modelCode == "31311" || modelCode == "31312") {
+            WarehouseArea displayWarehouse = warehouse;
+            displayWarehouse.emptyTrayCount = 0;  // 强制显示为0
+            updateWarehouseTableRow(displayWarehouse);
+        }
     } else {
         qCWarning(logData) << "库区数据更新失败";
     }
@@ -5427,7 +5577,45 @@ void MainWindow::updateWarehouseOnBackup(const QString &modelName)
     }
     
     // 3. 空托盘 +1
-    warehouse.emptyTrayCount += 1;
+    // 特殊处理：31311和31312的空托盘都算在31310上
+    QString emptyTrayModelCode = getEmptyTrayModelCode(modelCode);
+    QString emptyTrayModelName = getEmptyTrayModelName(modelCode, modelName);
+    
+    // 如果原车型是31311或31312，需要更新31310的空托盘
+    if (emptyTrayModelCode != modelCode) {
+        // 从数据库加载31310的库区数据
+        QList<WarehouseArea> allWarehouses = m_database->loadWarehouseAreas();
+        WarehouseArea emptyTrayWarehouse;
+        bool foundEmptyTray = false;
+        
+        for (const WarehouseArea &wh : allWarehouses) {
+            if (wh.modelCode == emptyTrayModelCode) {
+                emptyTrayWarehouse = wh;
+                foundEmptyTray = true;
+                break;
+            }
+        }
+        
+        if (!foundEmptyTray) {
+            emptyTrayWarehouse.modelCode = emptyTrayModelCode;
+            emptyTrayWarehouse.modelName = emptyTrayModelName;
+            emptyTrayWarehouse.quantity = 0;
+            emptyTrayWarehouse.fullTrayCount = 0;
+            emptyTrayWarehouse.emptyTrayCount = 0;
+        }
+        
+        emptyTrayWarehouse.emptyTrayCount += 1;
+        
+        // 保存31310的空托盘更新
+        if (m_database->saveWarehouseArea(emptyTrayWarehouse)) {
+            qCInfo(logData) << QString("BACKUP库区数据已更新（空托盘合并到31310） - 车型代码:%1, 车型名称:%2, 空托盘:%3(+1)")
+                            .arg(emptyTrayWarehouse.modelCode).arg(emptyTrayWarehouse.modelName)
+                            .arg(emptyTrayWarehouse.emptyTrayCount);
+            updateWarehouseTableRow(emptyTrayWarehouse);
+        }
+    } else {
+        warehouse.emptyTrayCount += 1;
+    }
     
     // 保存到数据库
     if (m_database->saveWarehouseArea(warehouse)) {
@@ -5438,6 +5626,13 @@ void MainWindow::updateWarehouseOnBackup(const QString &modelName)
         
         // 更新表格显示
         updateWarehouseTableRow(warehouse);
+        
+        // 如果原车型是31311或31312，也需要更新它们的显示（显示空托盘为0）
+        if (modelCode == "31311" || modelCode == "31312") {
+            WarehouseArea displayWarehouse = warehouse;
+            displayWarehouse.emptyTrayCount = 0;  // 强制显示为0
+            updateWarehouseTableRow(displayWarehouse);
+        }
     } else {
         qCWarning(logData) << "BACKUP库区数据更新失败";
     }
@@ -5489,18 +5684,61 @@ void MainWindow::updateWarehouseEmptyTrayOnAbnormalExit(const QString &modelName
     // 1. 数量不变
     // 2. 实托盘数量不变
     // 3. 空托盘数量 +1（异常取出时，如果设置了addEmptyTray标志，空托盘+1）
-    warehouse.emptyTrayCount += 1;
+    // 特殊处理：31311和31312的空托盘都算在31310上
+    QString emptyTrayModelCode = getEmptyTrayModelCode(modelCode);
+    QString emptyTrayModelName = getEmptyTrayModelName(modelCode, modelName);
     
-    // 保存到数据库
-    if (m_database->saveWarehouseArea(warehouse)) {
-        qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 车型名称:%2, 空托盘:%3(+1)")
-                        .arg(warehouse.modelCode).arg(warehouse.modelName)
-                        .arg(warehouse.emptyTrayCount);
+    // 如果原车型是31311或31312，需要更新31310的空托盘
+    if (emptyTrayModelCode != modelCode) {
+        // 从数据库加载31310的库区数据
+        QList<WarehouseArea> allWarehouses = m_database->loadWarehouseAreas();
+        WarehouseArea emptyTrayWarehouse;
+        bool foundEmptyTray = false;
         
-        // 更新表格显示
-        updateWarehouseTableRow(warehouse);
+        for (const WarehouseArea &wh : allWarehouses) {
+            if (wh.modelCode == emptyTrayModelCode) {
+                emptyTrayWarehouse = wh;
+                foundEmptyTray = true;
+                break;
+            }
+        }
+        
+        if (!foundEmptyTray) {
+            emptyTrayWarehouse.modelCode = emptyTrayModelCode;
+            emptyTrayWarehouse.modelName = emptyTrayModelName;
+            emptyTrayWarehouse.quantity = 0;
+            emptyTrayWarehouse.fullTrayCount = 0;
+            emptyTrayWarehouse.emptyTrayCount = 0;
+        }
+        
+        emptyTrayWarehouse.emptyTrayCount += 1;
+        
+        // 保存31310的空托盘更新
+        if (m_database->saveWarehouseArea(emptyTrayWarehouse)) {
+            qCInfo(logData) << QString("库区数据已更新（空托盘合并到31310） - 车型代码:%1, 车型名称:%2, 空托盘:%3(+1)")
+                            .arg(emptyTrayWarehouse.modelCode).arg(emptyTrayWarehouse.modelName)
+                            .arg(emptyTrayWarehouse.emptyTrayCount);
+            updateWarehouseTableRow(emptyTrayWarehouse);
+        }
+        
+        // 更新原车型的显示（显示空托盘为0）
+        WarehouseArea displayWarehouse = warehouse;
+        displayWarehouse.emptyTrayCount = 0;  // 强制显示为0
+        updateWarehouseTableRow(displayWarehouse);
     } else {
-        qCWarning(logData) << "库区数据更新失败";
+        warehouse.emptyTrayCount += 1;
+        
+        // 保存到数据库
+        if (m_database->saveWarehouseArea(warehouse)) {
+            qCInfo(logData) << QString("库区数据已更新 - 车型代码:%1, 车型名称:%2, 空托盘:%3(+1)")
+                            .arg(warehouse.modelCode).arg(warehouse.modelName)
+                            .arg(warehouse.emptyTrayCount);
+            
+            // 更新表格显示
+            updateWarehouseTableRow(warehouse);
+        } else {
+            qCWarning(logData) << "库区数据更新失败";
+        }
     }
 }
 

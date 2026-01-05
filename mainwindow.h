@@ -194,6 +194,8 @@ private:
     void updateWarehouseOnAssembly(const QString &modelName);  // 总装时更新库区数据
     void updateWarehouseOnBackup(const QString &modelName);  // BACKUP时更新库区数据（实托盘-1，数量减少，空托盘+1）
     void updateWarehouseEmptyTrayOnAbnormalExit(const QString &modelName);  // 异常取出时，如果设置了addEmptyTray标志，更新库区空托盘+1
+    QString getEmptyTrayModelCode(const QString &modelCode);  // 获取空托盘应该更新的车型代码（31311和31312的空托盘都算在31310上）
+    QString getEmptyTrayModelName(const QString &modelCode, const QString &modelName);  // 获取空托盘应该更新的车型名称（31311和31312的空托盘都算在31310上）
     void updateFullTrayItemColor(int row);  // 更新实托盘列的颜色（根据最大/最小在库比较）
     void loadPasswordFromDatabase();  // 从数据库加载密码
     QString getWarehousePassword();  // 获取库区管理密码
