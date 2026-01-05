@@ -7477,6 +7477,19 @@ void MainWindow::sendStatisticsToServer()
                 ed2StatisticsArray.append(statObj);
             }
         }
+        
+        // 第三组：第4列是车型名称，第5列是托数
+        QTableWidgetItem *nameItem3 = ed2Table->item(row, 4);
+        QTableWidgetItem *trayItem3 = ed2Table->item(row, 5);
+        if (nameItem3 && trayItem3) {
+            QString modelName = nameItem3->text().trimmed();
+            if (!modelName.isEmpty()) {
+                QJsonObject statObj;
+                statObj["modelName"] = modelName;
+                statObj["trayCount"] = trayItem3->text().toInt();
+                ed2StatisticsArray.append(statObj);
+            }
+        }
     }
     dataObj["ed2Statistics"] = ed2StatisticsArray;
     
@@ -7506,6 +7519,19 @@ void MainWindow::sendStatisticsToServer()
                 QJsonObject statObj;
                 statObj["modelName"] = modelName;
                 statObj["trayCount"] = trayItem2->text().toInt();
+                ed3StatisticsArray.append(statObj);
+            }
+        }
+        
+        // 第三组：第4列是车型名称，第5列是托数
+        QTableWidgetItem *nameItem3 = ed3Table->item(row, 4);
+        QTableWidgetItem *trayItem3 = ed3Table->item(row, 5);
+        if (nameItem3 && trayItem3) {
+            QString modelName = nameItem3->text().trimmed();
+            if (!modelName.isEmpty()) {
+                QJsonObject statObj;
+                statObj["modelName"] = modelName;
+                statObj["trayCount"] = trayItem3->text().toInt();
                 ed3StatisticsArray.append(statObj);
             }
         }
