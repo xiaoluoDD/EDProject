@@ -98,6 +98,10 @@ private slots:
     void onDeleteRecordsBeforeDate();
     void onSaveShiftSettings();  // 保存班次时间设置
     void loadShiftSettings();  // 加载班次时间设置
+    void getCurrentShiftTimeRange(QDateTime &startTime, QDateTime &endTime);  // 获取当前班次的时间范围
+    bool getCurrentShift();  // 获取当前班次（true=早班, false=晚班）
+    void checkShiftChange();  // 检测班次切换，如果切换则刷新表格
+    void refreshTrayRecordsForCurrentShift();  // 刷新电泳数据记录表格，只显示当前班次的记录
     void onEditWarehouseClicked();  // 修改数量按钮点击
     void onChangePasswordClicked();  // 修改密码按钮点击
     void onResetPasswordClicked();  // 重置密码按钮点击
@@ -306,6 +310,10 @@ private:
     bool m_pickupShiftAutoMode;  // true=自动模式, false=手动模式
     QTimer *m_pickupShiftTimer;  // 定时器，用于自动切换班次
     
+    // 班次切换检测
+    bool m_currentShiftIsDayShift;  // 当前班次（true=早班, false=晚班），用于检测班次切换
+    QTimer *m_shiftCheckTimer;  // 定时器，用于检测班次切换
+    
     // 定时上报相关
     QTimer *m_reportTimer;  // 定时上报定时器
     int m_reportStep;       // 当前上报步骤（0=槽位, 1=统计, 2=库区, 3=引取）
@@ -318,6 +326,7 @@ private:
     
 private slots:
     void onReportTimerTimeout();  // 定时器超时处理
+    void onShiftCheckTimerTimeout();  // 班次检测定时器超时处理
     
 private:
     void sendSlotInfoToServer();           // 发送槽位信息

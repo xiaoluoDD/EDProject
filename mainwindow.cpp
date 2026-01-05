@@ -41,6 +41,8 @@ MainWindow::MainWindow(QWidget *parent)
     , m_pickupIsDayShift(true)  // 默认白班
     , m_pickupShiftAutoMode(true)  // 默认自动模式
     , m_pickupShiftTimer(new QTimer(this))
+    , m_currentShiftIsDayShift(true)  // 默认早班
+    , m_shiftCheckTimer(new QTimer(this))
     , m_reportTimer(new QTimer(this))
     , m_reportStep(0)
     , m_agtTcpServer(new QTcpServer(this))
@@ -159,16 +161,26 @@ void MainWindow::setupUI()
     ui->label_warehouse_legend->setTextFormat(Qt::RichText);
     ui->label_warehouse_legend->setText("图例：<span style=\"background-color: #ffd93d; padding: 2px 6px;\">黄色</span> 代表超过最大在库，<span style=\"background-color: #ff6b6b; color: white; padding: 2px 6px;\">红色</span> 代表少于最小在库或少于警戒在库");
     
-    // 初始化总装引取班次切换按钮
-    ui->pushButton_pickup_shift_toggle->setText("白班");
-    ui->pushButton_pickup_shift_toggle->setChecked(true);
+    // 初始化总装引取班次切换按钮（已隐藏，不再使用）
+    ui->pushButton_pickup_shift_toggle->setVisible(false);  // 隐藏按钮
+    // ui->pushButton_pickup_shift_toggle->setText("白班");
+    // ui->pushButton_pickup_shift_toggle->setChecked(true);
     
-    // 设置定时器，每分钟检查一次是否需要自动切换班次
-    connect(m_pickupShiftTimer, &QTimer::timeout, this, &MainWindow::autoUpdatePickupShift);
-    m_pickupShiftTimer->start(60000);  // 每分钟检查一次
+    // 设置定时器，每分钟检查一次是否需要自动切换班次（已不再使用，统一使用保存的班次时间设置）
+    // connect(m_pickupShiftTimer, &QTimer::timeout, this, &MainWindow::autoUpdatePickupShift);
+    // m_pickupShiftTimer->start(60000);  // 每分钟检查一次
     
-    // 初始化时自动更新班次
-    autoUpdatePickupShift();
+    // 初始化时自动更新班次（已不再使用，统一使用保存的班次时间设置）
+    // autoUpdatePickupShift();
+    
+    // 初始化当前班次
+    m_currentShiftIsDayShift = getCurrentShift();
+    
+    // 设置班次检测定时器，每分钟检查一次班次是否切换
+    m_shiftCheckTimer->setInterval(60000);  // 60秒（1分钟）
+    connect(m_shiftCheckTimer, &QTimer::timeout, this, &MainWindow::onShiftCheckTimerTimeout);
+    m_shiftCheckTimer->start();  // 启动定时器
+    qCInfo(logData) << "班次检测定时器已启动，每分钟检查一次班次切换";
 }
 
 void MainWindow::setupConnections()
@@ -317,7 +329,8 @@ void MainWindow::setupConnections()
     connect(ui->pushButton_edit_warehouse, &QPushButton::clicked, this, &MainWindow::onEditWarehouseClicked);
     connect(ui->pushButton_change_password, &QPushButton::clicked, this, &MainWindow::onChangePasswordClicked);
     connect(ui->pushButton_reset_password, &QPushButton::clicked, this, &MainWindow::onResetPasswordClicked);
-    connect(ui->pushButton_pickup_shift_toggle, &QPushButton::toggled, this, &MainWindow::onPickupShiftToggleClicked);
+    // 总装引取班次切换按钮连接（已隐藏，不再使用）
+    // connect(ui->pushButton_pickup_shift_toggle, &QPushButton::toggled, this, &MainWindow::onPickupShiftToggleClicked);
     
     // TCP工作线程信号连接（PLC连接）
     connect(m_tcpWorkerThread, &TcpWorkerThread::connected, this, &MainWindow::onTcpConnected);
@@ -986,6 +999,19 @@ void MainWindow::closeEvent(QCloseEvent *event)
 
 void MainWindow::onRecordAdded(const DataModel::TrayRecord &record)
 {
+    // 只显示当前班次的记录
+    QDateTime shiftStart, shiftEnd;
+    getCurrentShiftTimeRange(shiftStart, shiftEnd);
+    
+    // 如果记录时间不在当前班次范围内，不添加到表格显示
+    if (record.recordTime < shiftStart || record.recordTime > shiftEnd) {
+        qCDebug(logData) << QString("ED2记录不在当前班次范围内，不显示 - 时间: %1, 班次范围: %2 到 %3")
+                        .arg(record.recordTime.toString("yyyy-MM-dd HH:mm:ss"))
+                        .arg(shiftStart.toString("yyyy-MM-dd HH:mm:ss"))
+                        .arg(shiftEnd.toString("yyyy-MM-dd HH:mm:ss"));
+        return;
+    }
+    
     addTableRow(record);
     updateStatus();
     
@@ -1018,6 +1044,19 @@ void MainWindow::onRecordCountChanged(int count)
 // ED3数据相关槽函数
 void MainWindow::onED3RecordAdded(const DataModel::TrayRecord &record)
 {
+    // 只显示当前班次的记录
+    QDateTime shiftStart, shiftEnd;
+    getCurrentShiftTimeRange(shiftStart, shiftEnd);
+    
+    // 如果记录时间不在当前班次范围内，不添加到表格显示
+    if (record.recordTime < shiftStart || record.recordTime > shiftEnd) {
+        qCDebug(logData) << QString("ED3记录不在当前班次范围内，不显示 - 时间: %1, 班次范围: %2 到 %3")
+                        .arg(record.recordTime.toString("yyyy-MM-dd HH:mm:ss"))
+                        .arg(shiftStart.toString("yyyy-MM-dd HH:mm:ss"))
+                        .arg(shiftEnd.toString("yyyy-MM-dd HH:mm:ss"));
+        return;
+    }
+    
     addED3TableRow(record);
     updateStatus();
     
@@ -1087,7 +1126,11 @@ void MainWindow::onED3DataExited(const QString &modelType, const QString &quanti
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
-        // 异常取出：检查是否有addEmptyTray标志
+        // 异常取出：需要减去ED线列，但不增加实托盘列（因为异常的取出相当于是拿走了）
+        qCInfo(logData) << QString("ED3线异常取出 - 车型:%1，减去ED线列").arg(modelType);
+        updateWarehouseEdLine(modelType, -1);
+        
+        // 检查是否有addEmptyTray标志
         // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
         bool addEmptyTray = m_ed3ExitAddEmptyTrayMap.value(modelType, false);
         
@@ -1097,8 +1140,6 @@ void MainWindow::onED3DataExited(const QString &modelType, const QString &quanti
             updateWarehouseEmptyTrayOnAbnormalExit(modelType);
             // 使用后清除标志
             m_ed3ExitAddEmptyTrayMap.remove(modelType);
-        } else {
-            qCInfo(logData) << QString("ED3线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
         }
     }
     
@@ -1144,7 +1185,11 @@ void MainWindow::onED3DataExitedWithStatus(const QString &modelType, const QStri
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
-        // 异常取出：检查是否有addEmptyTray标志
+        // 异常取出：需要减去ED线列，但不增加实托盘列（因为异常的取出相当于是拿走了）
+        qCInfo(logData) << QString("ED3线异常取出 - 车型:%1，减去ED线列").arg(modelType);
+        updateWarehouseEdLine(modelType, -1);
+        
+        // 检查是否有addEmptyTray标志
         // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
         bool addEmptyTray = m_ed3ExitAddEmptyTrayMap.value(modelType, false);
         
@@ -1154,8 +1199,6 @@ void MainWindow::onED3DataExitedWithStatus(const QString &modelType, const QStri
             updateWarehouseEmptyTrayOnAbnormalExit(modelType);
             // 使用后清除标志
             m_ed3ExitAddEmptyTrayMap.remove(modelType);
-        } else {
-            qCInfo(logData) << QString("ED3线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
         }
     }
     
@@ -1204,7 +1247,11 @@ void MainWindow::onED2DataExited(const QString &modelType, const QString &quanti
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
-        // 异常取出：检查是否有addEmptyTray标志
+        // 异常取出：需要减去ED线列，但不增加实托盘列（因为异常的取出相当于是拿走了）
+        qCInfo(logData) << QString("ED2线异常取出 - 车型:%1，减去ED线列").arg(modelType);
+        updateWarehouseEdLine(modelType, -1);
+        
+        // 检查是否有addEmptyTray标志
         // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
         bool addEmptyTray = m_ed2ExitAddEmptyTrayMap.value(modelType, false);
         
@@ -1214,8 +1261,6 @@ void MainWindow::onED2DataExited(const QString &modelType, const QString &quanti
             updateWarehouseEmptyTrayOnAbnormalExit(modelType);
             // 使用后清除标志
             m_ed2ExitAddEmptyTrayMap.remove(modelType);
-        } else {
-            qCInfo(logData) << QString("ED2线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
         }
     }
     
@@ -1267,7 +1312,11 @@ void MainWindow::onED2DataExitedWithStatus(const QString &modelType, const QStri
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
-        // 异常取出：检查是否有addEmptyTray标志
+        // 异常取出：需要减去ED线列，但不增加实托盘列（因为异常的取出相当于是拿走了）
+        qCInfo(logData) << QString("ED2线异常取出 - 车型:%1，减去ED线列").arg(modelType);
+        updateWarehouseEdLine(modelType, -1);
+        
+        // 检查是否有addEmptyTray标志
         // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
         bool addEmptyTray = m_ed2ExitAddEmptyTrayMap.value(modelType, false);
         
@@ -1277,8 +1326,6 @@ void MainWindow::onED2DataExitedWithStatus(const QString &modelType, const QStri
             updateWarehouseEmptyTrayOnAbnormalExit(modelType);
             // 使用后清除标志
             m_ed2ExitAddEmptyTrayMap.remove(modelType);
-        } else {
-            qCInfo(logData) << QString("ED2线异常取出，不更新库区数据 - 车型:%1").arg(modelType);
         }
     }
     
@@ -2226,38 +2273,31 @@ void MainWindow::updateED2StatisticsTable()
     // 获取所有车型
     QList<ModelManager::ModelInfo> allModels = m_modelManager->getAllModels();
     
-    // 根据当前时间判断是白班还是夜班
+    // 获取当前班次的时间范围（使用保存的班次时间设置）
+    QDateTime startTime, endTime;
+    getCurrentShiftTimeRange(startTime, endTime);
+    
+    // 判断是早班还是晚班（用于日志显示）
+    bool isDayShift = false;
+    QString dayShiftStartStr = m_database->loadSystemConfig("day_shift_start", "07:15");
+    QString dayShiftEndStr = m_database->loadSystemConfig("day_shift_end", "17:30");
+    QTime dayShiftStart = QTime::fromString(dayShiftStartStr, "HH:mm");
+    QTime dayShiftEnd = QTime::fromString(dayShiftEndStr, "HH:mm");
+    if (!dayShiftStart.isValid()) dayShiftStart = QTime(7, 15);
+    if (!dayShiftEnd.isValid()) dayShiftEnd = QTime(17, 30);
+    
     QDateTime now = QDateTime::currentDateTime();
     QTime currentTime = now.time();
-    
-    // 白班：7:15到17:30
-    // 夜班：17:31到第二天7:14
-    bool isDayShift = false;
-    
-    if (currentTime >= QTime(7, 15, 0) && currentTime <= QTime(17, 30, 0)) {
-        // 在白班时间范围内
-        isDayShift = true;
+    if (dayShiftEnd >= dayShiftStart) {
+        // 早班不跨天
+        isDayShift = (currentTime >= dayShiftStart && currentTime < dayShiftEnd);
     } else {
-        // 在夜班时间范围内（17:31-23:59 或 00:00-7:14）
-        isDayShift = false;
-    }
-    
-    // 计算时间范围
-    QDateTime startTime, endTime;
-    
-    if (isDayShift) {
-        // 白班：当天7:15到17:30
-        startTime = QDateTime(now.date(), QTime(7, 15, 0));
-        endTime = QDateTime(now.date(), QTime(17, 30, 0));
-    } else {
-        // 夜班：昨天的17:31到今天7:14
-        QDate yesterday = now.date().addDays(-1);
-        startTime = QDateTime(yesterday, QTime(17, 31, 0));
-        endTime = QDateTime(now.date(), QTime(7, 14, 59, 999));  // 包含7:14:59.999
+        // 早班跨天（理论上不应该，但处理一下）
+        isDayShift = !(currentTime >= dayShiftEnd && currentTime < dayShiftStart);
     }
     
     qCInfo(logData) << QString("ED2统计表格更新 - %1，时间范围: %2 到 %3")
-                    .arg(isDayShift ? "白班" : "夜班")
+                    .arg(isDayShift ? "早班" : "晚班")
                     .arg(startTime.toString("yyyy-MM-dd HH:mm:ss"))
                     .arg(endTime.toString("yyyy-MM-dd HH:mm:ss"));
     
@@ -2362,38 +2402,31 @@ void MainWindow::updateED3StatisticsTable()
     // 获取所有车型
     QList<ModelManager::ModelInfo> allModels = m_modelManager->getAllModels();
     
-    // 根据当前时间判断是白班还是夜班
+    // 获取当前班次的时间范围（使用保存的班次时间设置）
+    QDateTime startTime, endTime;
+    getCurrentShiftTimeRange(startTime, endTime);
+    
+    // 判断是早班还是晚班（用于日志显示）
+    bool isDayShift = false;
+    QString dayShiftStartStr = m_database->loadSystemConfig("day_shift_start", "07:15");
+    QString dayShiftEndStr = m_database->loadSystemConfig("day_shift_end", "17:30");
+    QTime dayShiftStart = QTime::fromString(dayShiftStartStr, "HH:mm");
+    QTime dayShiftEnd = QTime::fromString(dayShiftEndStr, "HH:mm");
+    if (!dayShiftStart.isValid()) dayShiftStart = QTime(7, 15);
+    if (!dayShiftEnd.isValid()) dayShiftEnd = QTime(17, 30);
+    
     QDateTime now = QDateTime::currentDateTime();
     QTime currentTime = now.time();
-    
-    // 白班：7:15到17:30
-    // 夜班：17:31到第二天7:14
-    bool isDayShift = false;
-    
-    if (currentTime >= QTime(7, 15, 0) && currentTime <= QTime(17, 30, 0)) {
-        // 在白班时间范围内
-        isDayShift = true;
+    if (dayShiftEnd >= dayShiftStart) {
+        // 早班不跨天
+        isDayShift = (currentTime >= dayShiftStart && currentTime < dayShiftEnd);
     } else {
-        // 在夜班时间范围内（17:31-23:59 或 00:00-7:14）
-        isDayShift = false;
-    }
-    
-    // 计算时间范围
-    QDateTime startTime, endTime;
-    
-    if (isDayShift) {
-        // 白班：当天7:15到17:30
-        startTime = QDateTime(now.date(), QTime(7, 15, 0));
-        endTime = QDateTime(now.date(), QTime(17, 30, 0));
-    } else {
-        // 夜班：昨天的17:31到今天7:14
-        QDate yesterday = now.date().addDays(-1);
-        startTime = QDateTime(yesterday, QTime(17, 31, 0));
-        endTime = QDateTime(now.date(), QTime(7, 14, 59, 999));  // 包含7:14:59.999
+        // 早班跨天（理论上不应该，但处理一下）
+        isDayShift = !(currentTime >= dayShiftEnd && currentTime < dayShiftStart);
     }
     
     qCInfo(logData) << QString("ED3统计表格更新 - %1，时间范围: %2 到 %3")
-                    .arg(isDayShift ? "白班" : "夜班")
+                    .arg(isDayShift ? "早班" : "晚班")
                     .arg(startTime.toString("yyyy-MM-dd HH:mm:ss"))
                     .arg(endTime.toString("yyyy-MM-dd HH:mm:ss"));
     
@@ -2731,6 +2764,29 @@ void MainWindow::onSaveShiftSettings()
                        .arg(dayShiftEnd.toString("HH:mm"))
                        .arg(nightShiftStart.toString("HH:mm"))
                        .arg(nightShiftEnd.toString("HH:mm"));
+        
+        // 刷新所有依赖班次时间范围的表格数据
+        qCInfo(logData) << "刷新所有依赖班次时间范围的表格数据";
+        
+        // 1. 刷新电泳数据记录表格（ED2和ED3）- 只显示当前班次的记录
+        refreshTrayRecordsForCurrentShift();
+        
+        // 2. 更新ED2统计表格（基于当前班次时间范围）
+        updateED2StatisticsTable();
+        
+        // 3. 更新ED3统计表格（基于当前班次时间范围）
+        updateED3StatisticsTable();
+        
+        // 4. 更新AGT滑槽记录表格（只显示当前班次的记录）
+        loadAgtSlotRecordsFromDatabase();
+        
+        // 5. 更新总装记录表格（只显示当前班次的记录）
+        loadAssemblyRecordsFromDatabase();
+        
+        // 6. 更新总装引取表格（基于当前班次时间范围）
+        updateAssemblyPickupTable();
+        
+        qCInfo(logData) << "所有表格数据已刷新完成";
     } else {
         QMessageBox::critical(this, "错误", "保存班次时间设置失败！");
         qCWarning(logData) << "保存班次时间设置失败";
@@ -2772,6 +2828,79 @@ void MainWindow::loadShiftSettings()
                    .arg(dayShiftEnd.toString("HH:mm"))
                    .arg(nightShiftStart.toString("HH:mm"))
                    .arg(nightShiftEnd.toString("HH:mm"));
+}
+
+void MainWindow::refreshTrayRecordsForCurrentShift()
+{
+    qCInfo(logData) << "刷新电泳数据记录表格，只显示当前班次的记录";
+    
+    // 获取当前班次的时间范围
+    QDateTime shiftStart, shiftEnd;
+    getCurrentShiftTimeRange(shiftStart, shiftEnd);
+    
+    // 清空ED2和ED3数据模型
+    m_dataModel->clearRecords();
+    m_dataModelED3->clearRecords();
+    m_ed2RecordStatusMap.clear();
+    m_ed3RecordStatusMap.clear();
+    
+    // 清空表格
+    ui->tableWidget_data->setRowCount(0);
+    ui->tableWidget_ed3_data->setRowCount(0);
+    
+    // 设置加载数据标志，避免实时更新
+    m_isLoadingData = true;
+    
+    // 加载ED2当前班次的数据记录
+    QList<TrayRecord> ed2Records = m_database->loadTrayRecordsByTimeRange(shiftStart, shiftEnd, "ED2");
+    for (const TrayRecord &record : ed2Records) {
+        DataModel::TrayRecord trayRecord;
+        trayRecord.recordTime = record.recordTime;
+        trayRecord.lineName = record.lineName;
+        trayRecord.position = record.position;
+        trayRecord.trayType = record.trayType;
+        trayRecord.modelType = record.modelType;
+        trayRecord.operation = record.operation;
+        
+        // 保存状态到映射中
+        QString statusKey = QString("%1|%2|%3")
+                           .arg(record.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                           .arg(record.modelType)
+                           .arg(record.operation);
+        m_ed2RecordStatusMap[statusKey] = record.status;
+        
+        m_dataModel->addRecord(trayRecord);
+    }
+    
+    // 加载ED3当前班次的数据记录
+    QList<TrayRecord> ed3Records = m_database->loadTrayRecordsByTimeRange(shiftStart, shiftEnd, "ED3");
+    for (const TrayRecord &record : ed3Records) {
+        DataModel::TrayRecord trayRecord;
+        trayRecord.recordTime = record.recordTime;
+        trayRecord.lineName = record.lineName;
+        trayRecord.position = record.position;
+        trayRecord.trayType = record.trayType;
+        trayRecord.modelType = record.modelType;
+        trayRecord.operation = record.operation;
+        
+        // 保存状态到映射中
+        QString statusKey = QString("%1|%2|%3")
+                           .arg(record.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                           .arg(record.modelType)
+                           .arg(record.operation);
+        m_ed3RecordStatusMap[statusKey] = record.status;
+        
+        m_dataModelED3->addRecord(trayRecord);
+    }
+    
+    // 重置加载数据标志
+    m_isLoadingData = false;
+    
+    // 更新统计表格
+    updateED2StatisticsTable();
+    updateED3StatisticsTable();
+    
+    qCInfo(logData) << QString("已刷新电泳数据记录表格 - ED2: %1条, ED3: %2条").arg(ed2Records.size()).arg(ed3Records.size());
 }
 
 void MainWindow::onDeleteRecordsBeforeDate()
@@ -3380,9 +3509,13 @@ void MainWindow::loadDataFromDatabase()
         addModelTableRow(modelInfo);
     }
     
-    // 加载数据记录，分别从ED2和ED3的表加载
-    // 加载ED2数据记录
-    QList<TrayRecord> ed2Records = m_database->loadTrayRecords("ED2");
+    // 加载数据记录，分别从ED2和ED3的表加载（只加载当前班次的记录）
+    // 获取当前班次的时间范围
+    QDateTime shiftStart, shiftEnd;
+    getCurrentShiftTimeRange(shiftStart, shiftEnd);
+    
+    // 加载ED2数据记录（只加载当前班次）
+    QList<TrayRecord> ed2Records = m_database->loadTrayRecordsByTimeRange(shiftStart, shiftEnd, "ED2");
     m_ed2RecordStatusMap.clear();  // 清空状态映射
     for (const TrayRecord &record : ed2Records) {
         DataModel::TrayRecord trayRecord;
@@ -3403,8 +3536,8 @@ void MainWindow::loadDataFromDatabase()
         m_dataModel->addRecord(trayRecord);
     }
     
-    // 加载ED3数据记录
-    QList<TrayRecord> ed3Records = m_database->loadTrayRecords("ED3");
+    // 加载ED3数据记录（只加载当前班次）
+    QList<TrayRecord> ed3Records = m_database->loadTrayRecordsByTimeRange(shiftStart, shiftEnd, "ED3");
     m_ed3RecordStatusMap.clear();  // 清空状态映射
     for (const TrayRecord &record : ed3Records) {
         DataModel::TrayRecord trayRecord;
@@ -5820,17 +5953,197 @@ void MainWindow::setupAgtSlotTable()
     ui->tableWidget_agt_slot_empty_out->setColumnWidth(3, 180); // 日期时间
 }
 
+void MainWindow::getCurrentShiftTimeRange(QDateTime &startTime, QDateTime &endTime)
+{
+    // 从数据库加载班次时间设置
+    QString dayShiftStartStr = m_database->loadSystemConfig("day_shift_start", "07:15");
+    QString dayShiftEndStr = m_database->loadSystemConfig("day_shift_end", "17:30");
+    QString nightShiftStartStr = m_database->loadSystemConfig("night_shift_start", "17:30");
+    QString nightShiftEndStr = m_database->loadSystemConfig("night_shift_end", "07:15");
+    
+    // 解析时间字符串
+    QTime dayShiftStart = QTime::fromString(dayShiftStartStr, "HH:mm");
+    QTime dayShiftEnd = QTime::fromString(dayShiftEndStr, "HH:mm");
+    QTime nightShiftStart = QTime::fromString(nightShiftStartStr, "HH:mm");
+    QTime nightShiftEnd = QTime::fromString(nightShiftEndStr, "HH:mm");
+    
+    // 如果解析失败，使用默认值
+    if (!dayShiftStart.isValid()) dayShiftStart = QTime(7, 15);
+    if (!dayShiftEnd.isValid()) dayShiftEnd = QTime(17, 30);
+    if (!nightShiftStart.isValid()) nightShiftStart = QTime(17, 30);
+    if (!nightShiftEnd.isValid()) nightShiftEnd = QTime(7, 15);
+    
+    QDateTime now = QDateTime::currentDateTime();
+    QTime currentTime = now.time();
+    QDate currentDate = now.date();
+    
+    // 判断当前是早班还是晚班
+    bool isDayShift = false;
+    
+    // 如果晚班是跨天的（结束时间小于开始时间），需要特殊处理
+    if (nightShiftEnd < nightShiftStart) {
+        // 晚班跨天：从nightShiftStart到第二天的nightShiftEnd
+        // 如果当前时间在nightShiftStart之后，或者当前时间在nightShiftEnd之前，则是晚班
+        if (currentTime >= nightShiftStart || currentTime < nightShiftEnd) {
+            isDayShift = false;  // 晚班
+        } else {
+            isDayShift = true;   // 早班
+        }
+    } else {
+        // 晚班不跨天（理论上不应该，但处理一下）
+        if (currentTime >= dayShiftStart && currentTime < dayShiftEnd) {
+            isDayShift = true;   // 早班
+        } else {
+            isDayShift = false;  // 晚班
+        }
+    }
+    
+    // 计算当前班次的时间范围
+    if (isDayShift) {
+        // 早班：当天dayShiftStart到dayShiftEnd
+        startTime = QDateTime(currentDate, dayShiftStart);
+        endTime = QDateTime(currentDate, dayShiftEnd);
+    } else {
+        // 晚班：需要处理跨天情况
+        if (nightShiftEnd < nightShiftStart) {
+            // 跨天：从昨天的nightShiftStart到今天（或明天）的nightShiftEnd
+            if (currentTime >= nightShiftStart) {
+                // 当前时间在nightShiftStart之后，说明是今天的晚班开始
+                startTime = QDateTime(currentDate, nightShiftStart);
+                endTime = QDateTime(currentDate.addDays(1), nightShiftEnd);
+            } else {
+                // 当前时间在nightShiftEnd之前，说明是昨天的晚班延续到今天
+                startTime = QDateTime(currentDate.addDays(-1), nightShiftStart);
+                endTime = QDateTime(currentDate, nightShiftEnd);
+            }
+        } else {
+            // 不跨天（理论上不应该）
+            startTime = QDateTime(currentDate, nightShiftStart);
+            endTime = QDateTime(currentDate, nightShiftEnd);
+        }
+    }
+    
+    qCInfo(logData) << QString("当前班次时间范围: %1 到 %2 (%3)")
+                   .arg(startTime.toString("yyyy-MM-dd HH:mm:ss"))
+                   .arg(endTime.toString("yyyy-MM-dd HH:mm:ss"))
+                   .arg(isDayShift ? "早班" : "晚班");
+}
+
+bool MainWindow::getCurrentShift()
+{
+    // 从数据库加载班次时间设置
+    QString dayShiftStartStr = m_database->loadSystemConfig("day_shift_start", "07:15");
+    QString dayShiftEndStr = m_database->loadSystemConfig("day_shift_end", "17:30");
+    QString nightShiftStartStr = m_database->loadSystemConfig("night_shift_start", "17:30");
+    QString nightShiftEndStr = m_database->loadSystemConfig("night_shift_end", "07:15");
+    
+    // 解析时间字符串
+    QTime dayShiftStart = QTime::fromString(dayShiftStartStr, "HH:mm");
+    QTime dayShiftEnd = QTime::fromString(dayShiftEndStr, "HH:mm");
+    QTime nightShiftStart = QTime::fromString(nightShiftStartStr, "HH:mm");
+    QTime nightShiftEnd = QTime::fromString(nightShiftEndStr, "HH:mm");
+    
+    // 如果解析失败，使用默认值
+    if (!dayShiftStart.isValid()) dayShiftStart = QTime(7, 15);
+    if (!dayShiftEnd.isValid()) dayShiftEnd = QTime(17, 30);
+    if (!nightShiftStart.isValid()) nightShiftStart = QTime(17, 30);
+    if (!nightShiftEnd.isValid()) nightShiftEnd = QTime(7, 15);
+    
+    QDateTime now = QDateTime::currentDateTime();
+    QTime currentTime = now.time();
+    
+    // 判断当前是早班还是晚班
+    bool isDayShift = false;
+    
+    // 如果晚班是跨天的（结束时间小于开始时间），需要特殊处理
+    if (nightShiftEnd < nightShiftStart) {
+        // 晚班跨天：从nightShiftStart到第二天的nightShiftEnd
+        // 如果当前时间在nightShiftStart之后，或者当前时间在nightShiftEnd之前，则是晚班
+        if (currentTime >= nightShiftStart || currentTime < nightShiftEnd) {
+            isDayShift = false;  // 晚班
+        } else {
+            isDayShift = true;   // 早班
+        }
+    } else {
+        // 晚班不跨天（理论上不应该，但处理一下）
+        if (currentTime >= dayShiftStart && currentTime < dayShiftEnd) {
+            isDayShift = true;   // 早班
+        } else {
+            isDayShift = false;  // 晚班
+        }
+    }
+    
+    return isDayShift;
+}
+
+void MainWindow::checkShiftChange()
+{
+    // 获取当前班次
+    bool currentShift = getCurrentShift();
+    
+    // 如果班次发生变化
+    if (currentShift != m_currentShiftIsDayShift) {
+        qCInfo(logData) << QString("检测到班次切换: %1 -> %2")
+                       .arg(m_currentShiftIsDayShift ? "早班" : "晚班")
+                       .arg(currentShift ? "早班" : "晚班");
+        
+        // 更新保存的班次
+        m_currentShiftIsDayShift = currentShift;
+        
+        // 清空并刷新所有依赖班次时间范围的表格数据
+        qCInfo(logData) << "班次切换，清空并刷新所有表格数据";
+        
+        // 1. 刷新电泳数据记录表格（ED2和ED3）- 只显示当前班次的记录
+        refreshTrayRecordsForCurrentShift();
+        
+        // 2. 更新ED2统计表格（基于当前班次时间范围）
+        updateED2StatisticsTable();
+        
+        // 3. 更新ED3统计表格（基于当前班次时间范围）
+        updateED3StatisticsTable();
+        
+        // 4. 更新AGT滑槽记录表格（只显示当前班次的记录）
+        loadAgtSlotRecordsFromDatabase();
+        
+        // 5. 更新总装记录表格（只显示当前班次的记录）
+        loadAssemblyRecordsFromDatabase();
+        
+        // 6. 更新总装引取表格（基于当前班次时间范围）
+        updateAssemblyPickupTable();
+        
+        qCInfo(logData) << "所有表格数据已刷新完成";
+    }
+}
+
+void MainWindow::onShiftCheckTimerTimeout()
+{
+    // 检测班次切换
+    checkShiftChange();
+}
+
 void MainWindow::loadAgtSlotRecordsFromDatabase()
 {
-    qCInfo(logData) << "从数据库加载AGT滑槽记录";
+    qCInfo(logData) << "从数据库加载当前班次AGT滑槽记录";
     
-    QList<AgtSlotRecord> records = m_database->loadAgtSlotRecords();
+    // 获取当前班次的时间范围
+    QDateTime startTime, endTime;
+    getCurrentShiftTimeRange(startTime, endTime);
     
+    // 只加载当前班次的记录
+    QList<AgtSlotRecord> records = m_database->loadAgtSlotRecordsByTimeRange(startTime, endTime);
+    
+    // 清空表格
+    ui->tableWidget_agt_slot_full_in->setRowCount(0);
+    ui->tableWidget_agt_slot_full_out->setRowCount(0);
+    ui->tableWidget_agt_slot_empty_in->setRowCount(0);
+    ui->tableWidget_agt_slot_empty_out->setRowCount(0);
+    
+    // 填充数据
     for (const AgtSlotRecord &record : records) {
         addAgtSlotRecordToTable(record);
     }
     
-    qCInfo(logData) << QString("加载了%1条AGT滑槽记录").arg(records.size());
+    qCInfo(logData) << QString("加载了%1条当前班次AGT滑槽记录").arg(records.size());
 }
 
 void MainWindow::addAgtSlotRecordToTable(const AgtSlotRecord &record)
@@ -5920,15 +6233,20 @@ void MainWindow::setupAssemblyTable()
 
 void MainWindow::loadAssemblyRecordsFromDatabase()
 {
-    qCInfo(logData) << "从数据库加载总装记录";
+    qCInfo(logData) << "从数据库加载总装记录（只加载当前班次）";
     
-    QList<AssemblyRecord> records = m_database->loadAssemblyRecords();
+    // 获取当前班次的时间范围（使用保存的班次时间设置）
+    QDateTime startTime, endTime;
+    getCurrentShiftTimeRange(startTime, endTime);
+    
+    // 只加载当前班次的记录
+    QList<AssemblyRecord> records = m_database->loadAssemblyRecordsByTimeRange(startTime, endTime);
     
     for (const AssemblyRecord &record : records) {
         addAssemblyRecordToTable(record);
     }
     
-    qCInfo(logData) << QString("加载了%1条总装记录").arg(records.size());
+    qCInfo(logData) << QString("加载了%1条当前班次的总装记录").arg(records.size());
     
     // 更新汇总统计车型下拉框
     updateSummaryModelComboBox();
@@ -5942,6 +6260,19 @@ void MainWindow::loadAssemblyRecordsFromDatabase()
 
 void MainWindow::addAssemblyRecordToTable(const AssemblyRecord &record)
 {
+    // 获取当前班次的时间范围（使用保存的班次时间设置）
+    QDateTime startTime, endTime;
+    getCurrentShiftTimeRange(startTime, endTime);
+    
+    // 如果记录时间不在当前班次范围内，不添加到表格显示
+    if (record.recordDateTime < startTime || record.recordDateTime > endTime) {
+        qCDebug(logData) << QString("总装记录不在当前班次范围内，不显示 - 时间: %1, 班次范围: %2 到 %3")
+                        .arg(record.recordDateTime.toString("yyyy-MM-dd HH:mm:ss"))
+                        .arg(startTime.toString("yyyy-MM-dd HH:mm:ss"))
+                        .arg(endTime.toString("yyyy-MM-dd HH:mm:ss"));
+        return;
+    }
+    
     int row = ui->tableWidget_assembly->rowCount();
     ui->tableWidget_assembly->insertRow(row);
     
@@ -6277,7 +6608,15 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
             
             // 保存到数据库并添加到表格
             saveAgtSlotRecordToDatabase(agtRecord);
-            addAgtSlotRecordToTable(agtRecord);
+            
+            // 只显示当前班次的记录
+            QDateTime shiftStart, shiftEnd;
+            getCurrentShiftTimeRange(shiftStart, shiftEnd);
+            
+            // 如果记录时间在当前班次范围内，才添加到表格
+            if (agtRecord.recordTime >= shiftStart && agtRecord.recordTime <= shiftEnd) {
+                addAgtSlotRecordToTable(agtRecord);
+            }
             
             qCInfo(logData) << QString("AGT滑槽记录已创建 - 滑槽号:%1, 车型代码:0x%2(%3), 车型名称:%4, 状态:%5, 时间:%6")
                            .arg(slotNumber).arg(modelCodeHexStr).arg(modelCodeStr).arg(modelName).arg(status)
@@ -6786,26 +7125,14 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
 
 void MainWindow::updateAssemblyPickupTable()
 {
-    qCInfo(logData) << QString("更新总装引取表格 - %1").arg(m_pickupIsDayShift ? "白班" : "夜班");
+    qCInfo(logData) << "更新总装引取表格（使用保存的班次时间设置）";
     
     // 清空表格
     ui->tableWidget_assembly_pickup->setRowCount(0);
     
-    // 计算时间范围
-    QDateTime now = QDateTime::currentDateTime();
+    // 获取当前班次的时间范围（使用保存的班次时间设置）
     QDateTime startTime, endTime;
-    
-    if (m_pickupIsDayShift) {
-        // 白班：当天7:15到17:30
-        startTime = QDateTime(now.date(), QTime(7, 15, 0));
-        endTime = QDateTime(now.date(), QTime(17, 30, 0));
-    } else {
-        // 夜班：今天的17:31到第二天的7:14
-        // 隔天夜班：昨天的17:31到今天7:14（即从昨天17:31到今天7:14的数据）
-        QDate yesterday = now.date().addDays(-1);
-        startTime = QDateTime(yesterday, QTime(17, 31, 0));
-        endTime = QDateTime(now.date(), QTime(7, 14, 59, 999));  // 包含7:14:59.999
-    }
+    getCurrentShiftTimeRange(startTime, endTime);
     
     qCInfo(logData) << QString("时间范围: %1 到 %2")
                     .arg(startTime.toString("yyyy-MM-dd HH:mm:ss"))
@@ -6853,15 +7180,15 @@ void MainWindow::updateAssemblyPickupTable()
             continue;
         }
         
-        // 对于夜班，需要特殊处理跨天的情况
+        // 检查时间是否在范围内（处理跨天的情况）
         bool inRange = false;
-        if (m_pickupIsDayShift) {
-            // 白班：当天7:15到17:30
+        if (startTime <= endTime) {
+            // 不跨天的情况
             inRange = (recordDateTime >= startTime && recordDateTime <= endTime);
         } else {
-            // 夜班：跨天的情况，需要检查是否在昨天17:31到今天7:14之间
-            // 如果记录时间在今天7:14之前，且大于等于昨天17:31，则在范围内
-            // 或者记录时间在今天7:14之后但在今天7:15之前（这种情况不应该发生，但为了安全起见）
+            // 跨天的情况（例如夜班从昨天17:31到今天7:14）
+            // 如果记录时间在今天endTime之前，且大于等于昨天startTime，则在范围内
+            QDateTime now = QDateTime::currentDateTime();
             if (recordDateTime.date() == now.date()) {
                 // 记录时间是今天
                 inRange = (recordDateTime <= endTime);
@@ -6976,6 +7303,12 @@ void MainWindow::autoUpdatePickupShift()
         // 无论班次是否切换，都更新ED2和ED3统计表格（因为时间范围可能变化）
         updateED2StatisticsTable();
         updateED3StatisticsTable();
+        
+        // 更新AGT滑槽记录表格（只显示当前班次的记录）
+        loadAgtSlotRecordsFromDatabase();
+        
+        // 更新电泳数据记录表格（只显示当前班次的记录）
+        refreshTrayRecordsForCurrentShift();
     } else {
         // 手动模式：检查手动选择的班次是否与当前时间应该的班次一致
         if (m_pickupIsDayShift == shouldBeDayShift) {
@@ -6987,6 +7320,9 @@ void MainWindow::autoUpdatePickupShift()
         // 手动模式也更新ED2和ED3统计表格（使用当前选择的班次）
         updateED2StatisticsTable();
         updateED3StatisticsTable();
+        
+        // 更新电泳数据记录表格（只显示当前班次的记录）
+        refreshTrayRecordsForCurrentShift();
     }
 }
 
@@ -7251,8 +7587,30 @@ void MainWindow::sendAssemblyPickupToServer()
     
     QJsonObject dataObj;
     
-    // 获取当前班次
-    QString shift = m_pickupIsDayShift ? "白班" : "夜班";
+    // 获取当前班次（使用保存的班次时间设置）
+    QDateTime startTime, endTime;
+    getCurrentShiftTimeRange(startTime, endTime);
+    
+    // 判断是早班还是晚班（用于日志显示）
+    bool isDayShift = false;
+    QString dayShiftStartStr = m_database->loadSystemConfig("day_shift_start", "07:15");
+    QString dayShiftEndStr = m_database->loadSystemConfig("day_shift_end", "17:30");
+    QTime dayShiftStart = QTime::fromString(dayShiftStartStr, "HH:mm");
+    QTime dayShiftEnd = QTime::fromString(dayShiftEndStr, "HH:mm");
+    if (!dayShiftStart.isValid()) dayShiftStart = QTime(7, 15);
+    if (!dayShiftEnd.isValid()) dayShiftEnd = QTime(17, 30);
+    
+    QDateTime now = QDateTime::currentDateTime();
+    QTime currentTime = now.time();
+    if (dayShiftEnd >= dayShiftStart) {
+        // 早班不跨天
+        isDayShift = (currentTime >= dayShiftStart && currentTime < dayShiftEnd);
+    } else {
+        // 早班跨天（理论上不应该，但处理一下）
+        isDayShift = !(currentTime >= dayShiftEnd && currentTime < dayShiftStart);
+    }
+    
+    QString shift = isDayShift ? "白班" : "夜班";
     dataObj["shift"] = shift;
     
     // 从总装引取表格获取数据
@@ -7509,6 +7867,11 @@ void MainWindow::onHistorySearchClicked()
         ui->tableWidget_history_records->setColumnCount(headers.size());
         ui->tableWidget_history_records->setHorizontalHeaderLabels(headers);
         
+        // 设置列宽（记录时间列加宽，确保完整显示）
+        ui->tableWidget_history_records->setColumnWidth(0, 180);  // 记录时间（加宽）
+        ui->tableWidget_history_records->setColumnWidth(1, 100);  // 车型代码
+        ui->tableWidget_history_records->setColumnWidth(2, 150);  // 车型名称
+        
         // 填充数据
         for (const AssemblyRecord &record : records) {
             int row = ui->tableWidget_history_records->rowCount();
@@ -7657,11 +8020,17 @@ void MainWindow::updateHistoryStatistics(const QList<AssemblyRecord> &records)
         }
     }
     
+    // 计算总数量
+    int totalCount = 0;
+    
     // 填充统计表格
     for (auto it = modelCounts.begin(); it != modelCounts.end(); ++it) {
         QString modelCode = it.key();
         int count = it.value();
         QString modelName = modelNames[modelCode];
+        
+        // 累加总数量
+        totalCount += count;
         
         int row = ui->tableWidget_statistics->rowCount();
         ui->tableWidget_statistics->insertRow(row);
@@ -7669,6 +8038,34 @@ void MainWindow::updateHistoryStatistics(const QList<AssemblyRecord> &records)
         ui->tableWidget_statistics->setItem(row, 0, new QTableWidgetItem(modelCode));
         ui->tableWidget_statistics->setItem(row, 1, new QTableWidgetItem(modelName));
         ui->tableWidget_statistics->setItem(row, 2, new QTableWidgetItem(QString::number(count)));
+    }
+    
+    // 添加总计行（车型代码和车型名称为空，统计数量显示总和）
+    if (modelCounts.size() > 0) {
+        int row = ui->tableWidget_statistics->rowCount();
+        ui->tableWidget_statistics->insertRow(row);
+        
+        // 车型代码写"合计"
+        QTableWidgetItem *codeItem = new QTableWidgetItem("合计");
+        QFont codeFont = codeItem->font();
+        codeFont.setBold(true);
+        codeItem->setFont(codeFont);
+        ui->tableWidget_statistics->setItem(row, 0, codeItem);
+        
+        // 车型名称写"合计"
+        QTableWidgetItem *nameItem = new QTableWidgetItem("合计");
+        QFont nameFont = nameItem->font();
+        nameFont.setBold(true);
+        nameItem->setFont(nameFont);
+        ui->tableWidget_statistics->setItem(row, 1, nameItem);
+        
+        // 统计数量显示总和
+        QTableWidgetItem *totalItem = new QTableWidgetItem(QString::number(totalCount));
+        // 设置总计行为粗体以突出显示
+        QFont font = totalItem->font();
+        font.setBold(true);
+        totalItem->setFont(font);
+        ui->tableWidget_statistics->setItem(row, 2, totalItem);
     }
 }
 

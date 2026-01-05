@@ -585,6 +585,9 @@
           <property name="title">
            <string>汇总统计</string>
           </property>
+          <property name="visible">
+           <bool>false</bool>
+          </property>
           <layout class="QVBoxLayout" name="verticalLayout_assembly_summary">
            <item>
             <layout class="QHBoxLayout" name="horizontalLayout_summary_filter">
@@ -810,6 +813,9 @@
                  </property>
                  <property name="checked">
                   <bool>true</bool>
+                 </property>
+                 <property name="visible">
+                  <bool>false</bool>
                  </property>
                 </widget>
                </item>
