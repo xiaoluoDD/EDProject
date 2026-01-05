@@ -1230,30 +1230,40 @@ void MainWindow::onED3DataExitedWithStatus(const QString &modelType, const QStri
     saveED3PositionDataToDatabase();
     
     // 更新库区管理数据（取出时增加数量和实托盘）
-    // 只有正常取出时才更新库区，异常取出不更新
-    if (status != "异常") {
+    // 只有正常取出时才更新库区，异常取出和出口车型不匹配不更新
+    if (status != "异常" && status != "出口车型不匹配") {
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
         // 异常取出：需要减去ED线列，但不增加实托盘列（因为异常的取出相当于是拿走了）
-        qCInfo(logData) << QString("ED3线异常取出 - 车型:%1，减去ED线列").arg(modelType);
-        updateWarehouseEdLine(modelType, -1);
-        
-        // 检查是否有addEmptyTray标志
-        // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
-        bool addEmptyTray = m_ed3ExitAddEmptyTrayMap.value(modelType, false);
-        
-        if (addEmptyTray) {
-            // 如果有addEmptyTray标志，更新库区的空托盘+1
-            qCInfo(logData) << QString("ED3线异常取出（带空托盘+1标志） - 车型:%1，更新库区空托盘+1").arg(modelType);
-            updateWarehouseEmptyTrayOnAbnormalExit(modelType);
-            // 使用后清除标志
-            m_ed3ExitAddEmptyTrayMap.remove(modelType);
+        // 出口车型不匹配：不更新库区
+        if (status == "异常") {
+            qCInfo(logData) << QString("ED3线异常取出 - 车型:%1，减去ED线列").arg(modelType);
+            updateWarehouseEdLine(modelType, -1);
+            
+            // 检查是否有addEmptyTray标志
+            // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
+            bool addEmptyTray = m_ed3ExitAddEmptyTrayMap.value(modelType, false);
+            
+            if (addEmptyTray) {
+                // 如果有addEmptyTray标志，更新库区的空托盘+1
+                qCInfo(logData) << QString("ED3线异常取出（带空托盘+1标志） - 车型:%1，更新库区空托盘+1").arg(modelType);
+                updateWarehouseEmptyTrayOnAbnormalExit(modelType);
+                // 使用后清除标志
+                m_ed3ExitAddEmptyTrayMap.remove(modelType);
+            }
         }
     }
     
     // 更新状态栏
-    QString statusText = (status == "异常") ? "异常取出" : "正常取出";
+    QString statusText;
+    if (status == "异常") {
+        statusText = "异常取出";
+    } else if (status == "出口车型不匹配") {
+        statusText = "出口车型不匹配";
+    } else {
+        statusText = "正常取出";
+    }
     statusBar()->showMessage(QString("ED3线物品%1: %2 - 数量: %3").arg(statusText).arg(modelType).arg(quantity));
 }
 
@@ -1380,7 +1390,14 @@ void MainWindow::onED2DataExitedWithStatus(const QString &modelType, const QStri
     }
     
     // 更新状态栏
-    QString statusText = (status == "异常") ? "异常取出" : "正常取出";
+    QString statusText;
+    if (status == "异常") {
+        statusText = "异常取出";
+    } else if (status == "出口车型不匹配") {
+        statusText = "出口车型不匹配";
+    } else {
+        statusText = "正常取出";
+    }
     statusBar()->showMessage(QString("ED2线物品%1: %2 - 数量: %3").arg(statusText).arg(modelType).arg(quantity));
 }
 
@@ -1464,7 +1481,7 @@ void MainWindow::addTableRow(const DataModel::TrayRecord &record)
         }
         
         // 使用找到的状态
-        if (!dbStatus.isEmpty() && (dbStatus == "异常" || dbStatus == "取出")) {
+        if (!dbStatus.isEmpty() && (dbStatus == "异常" || dbStatus == "取出" || dbStatus == "出口车型不匹配")) {
             status = dbStatus;
         } else {
             // 如果都没有找到，默认显示"取出"
@@ -1476,8 +1493,8 @@ void MainWindow::addTableRow(const DataModel::TrayRecord &record)
     }
     
     QTableWidgetItem *statusItem = new QTableWidgetItem(status);
-    // 如果状态为异常，设置为红色背景
-    if (status == "异常") {
+    // 如果状态为异常或出口车型不匹配，设置为红色背景
+    if (status == "异常" || status == "出口车型不匹配") {
         statusItem->setBackground(QColor("#ff6b6b"));
         statusItem->setForeground(QColor("white"));
     }
@@ -1590,7 +1607,7 @@ void MainWindow::addED3TableRow(const DataModel::TrayRecord &record)
         }
         
         // 使用找到的状态
-        if (!dbStatus.isEmpty() && (dbStatus == "异常" || dbStatus == "取出")) {
+        if (!dbStatus.isEmpty() && (dbStatus == "异常" || dbStatus == "取出" || dbStatus == "出口车型不匹配")) {
             status = dbStatus;
         } else {
             // 如果都没有找到，默认显示"取出"
@@ -1602,8 +1619,8 @@ void MainWindow::addED3TableRow(const DataModel::TrayRecord &record)
     }
     
     QTableWidgetItem *statusItem = new QTableWidgetItem(status);
-    // 如果状态为异常，设置为红色背景
-    if (status == "异常") {
+    // 如果状态为异常或出口车型不匹配，设置为红色背景
+    if (status == "异常" || status == "出口车型不匹配") {
         statusItem->setBackground(QColor("#ff6b6b"));
         statusItem->setForeground(QColor("white"));
     }
@@ -3286,10 +3303,84 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
             if (ed2Removed || ed3Removed) {
                 qCInfo(logData) << QString("车型%1已从出口取出").arg(modelName);
             } else {
-                // 匹配失败，弹窗提示
-                QString message = QString("出口操作失败！\n\n未找到匹配的车型。\n\n车型代码: %1\n车型名称: %2\n\n请检查生产线上的车型是否正确。").arg(modelCode).arg(modelName);
-                QMessageBox::warning(this, "出口操作失败", message);
-                qCWarning(logData) << QString("出口操作失败 - 未找到匹配的车型，车型代码:%1, 车型名称:%2").arg(modelCode).arg(modelName);
+                // 匹配失败，检查是否有正常状态的车型（但不匹配）
+                // 从ED2和ED3可视化界面获取位置数据，查找第一个正常状态的车型
+                QList<PositionData> ed2Positions = ui->ed2LineWidget->getPositionData();
+                QList<PositionData> ed3Positions = ui->ed3LineWidget->getPositionData();
+                
+                QString actualModelName = "";
+                QString lineName = "";
+                int quantity = 0;
+                
+                // 查找ED2中第一个正常状态的车型
+                for (const PositionData &pos : ed2Positions) {
+                    if (!pos.isEmpty && pos.status == "正常") {
+                        actualModelName = pos.modelType;
+                        lineName = "ED2生产线";
+                        quantity = pos.quantity;
+                        break;
+                    }
+                }
+                
+                // 如果ED2没找到，查找ED3
+                if (actualModelName.isEmpty()) {
+                    for (const PositionData &pos : ed3Positions) {
+                        if (!pos.isEmpty && pos.status == "正常") {
+                            actualModelName = pos.modelType;
+                            lineName = "ED3生产线";
+                            quantity = pos.quantity;
+                            break;
+                        }
+                    }
+                }
+                
+                if (!actualModelName.isEmpty()) {
+                    // 找到了正常状态的车型，但不匹配，创建记录，状态为"出口车型不匹配"
+                    qCWarning(logData) << QString("出口车型不匹配 - 指令车型:%1, 实际车型:%2, 生产线:%3")
+                                       .arg(modelName).arg(actualModelName).arg(lineName);
+                    
+                    // 创建记录
+                    DataModel::TrayRecord mismatchRecord;
+                    mismatchRecord.recordTime = QDateTime::currentDateTime();
+                    mismatchRecord.lineName = lineName;
+                    mismatchRecord.position = "出口";
+                    mismatchRecord.trayType = "满托盘";
+                    mismatchRecord.modelType = modelName;  // 使用指令车型
+                    mismatchRecord.operation = "物品取出";
+                    
+                    // 设置状态为"出口车型不匹配"
+                    QString statusKey = QString("%1|%2|%3")
+                                      .arg(mismatchRecord.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                                      .arg(mismatchRecord.modelType)
+                                      .arg(mismatchRecord.operation);
+                    m_ed2RecordStatusMap[statusKey] = "出口车型不匹配";
+                    if (lineName == "ED2生产线") {
+                        m_ed2ExitStatus = "出口车型不匹配";
+                        m_dataModel->addRecord(mismatchRecord);
+                    } else {
+                        m_ed3ExitStatus = "出口车型不匹配";
+                        m_dataModelED3->addRecord(mismatchRecord);
+                    }
+                    
+                    qCInfo(logData) << QString("已添加出口车型不匹配记录 - 指令车型: %1, 实际车型: %2, 生产线: %3")
+                                   .arg(modelName).arg(actualModelName).arg(lineName);
+                    
+                    // 保存位置数据到数据库
+                    if (lineName == "ED2生产线") {
+                        savePositionDataToDatabase();
+                    } else {
+                        saveED3PositionDataToDatabase();
+                    }
+                    
+                    // 弹窗提示
+                    QString message = QString("出口车型不匹配！\n\n指令车型: %1\n实际车型: %2\n生产线: %3\n\n已记录到数据表中，状态为'出口车型不匹配'。").arg(modelName).arg(actualModelName).arg(lineName);
+                    QMessageBox::warning(this, "出口车型不匹配", message);
+                } else {
+                    // 没有找到正常状态的车型，弹窗提示
+                    QString message = QString("出口操作失败！\n\n未找到匹配的车型。\n\n车型代码: %1\n车型名称: %2\n\n请检查生产线上的车型是否正确。").arg(modelCode).arg(modelName);
+                    QMessageBox::warning(this, "出口操作失败", message);
+                    qCWarning(logData) << QString("出口操作失败 - 未找到匹配的车型，车型代码:%1, 车型名称:%2").arg(modelCode).arg(modelName);
+                }
             }
         } else {
             // 车型未绑定，弹窗提示
@@ -3350,10 +3441,85 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
                 // 更新库区管理数据（取出时增加数量和实托盘）
                 updateWarehouseOnExit(modelName, 1);  // 满托送出，1个托盘
             } else {
-                // 匹配失败，弹窗提示
-                QString message = QString("出口操作失败！\n\n未找到匹配的车型。\n\n车型代码: %1\n车型名称: %2\n\n请检查生产线上的车型是否正确。").arg(modelCode).arg(modelName);
-                QMessageBox::warning(this, "出口操作失败", message);
-                qCWarning(logData) << QString("出口操作失败 - 未找到匹配的车型，车型代码:%1, 车型名称:%2").arg(modelCode).arg(modelName);
+                // 匹配失败，检查是否有正常状态的车型（但不匹配）
+                // 从ED2和ED3可视化界面获取位置数据，查找第一个正常状态的车型
+                QList<PositionData> ed2Positions = ui->ed2LineWidget->getPositionData();
+                QList<PositionData> ed3Positions = ui->ed3LineWidget->getPositionData();
+                
+                QString actualModelName = "";
+                QString lineName = "";
+                int quantity = 0;
+                
+                // 查找ED2中第一个正常状态的车型
+                for (const PositionData &pos : ed2Positions) {
+                    if (!pos.isEmpty && pos.status == "正常") {
+                        actualModelName = pos.modelType;
+                        lineName = "ED2生产线";
+                        quantity = pos.quantity;
+                        break;
+                    }
+                }
+                
+                // 如果ED2没找到，查找ED3
+                if (actualModelName.isEmpty()) {
+                    for (const PositionData &pos : ed3Positions) {
+                        if (!pos.isEmpty && pos.status == "正常") {
+                            actualModelName = pos.modelType;
+                            lineName = "ED3生产线";
+                            quantity = pos.quantity;
+                            break;
+                        }
+                    }
+                }
+                
+                if (!actualModelName.isEmpty()) {
+                    // 找到了正常状态的车型，但不匹配，创建记录，状态为"出口车型不匹配"
+                    qCWarning(logData) << QString("出口车型不匹配（满托送出） - 指令车型:%1, 实际车型:%2, 生产线:%3")
+                                       .arg(modelName).arg(actualModelName).arg(lineName);
+                    
+                    // 创建记录
+                    DataModel::TrayRecord mismatchRecord;
+                    mismatchRecord.recordTime = QDateTime::fromString(timestamp, "yyyy-MM-dd hh:mm:ss");
+                    mismatchRecord.lineName = lineName;
+                    mismatchRecord.position = "出口";
+                    mismatchRecord.trayType = "满托盘";
+                    mismatchRecord.modelType = modelName;  // 使用指令车型
+                    mismatchRecord.operation = "满托送出";
+                    
+                    // 设置状态为"出口车型不匹配"
+                    QString statusKey = QString("%1|%2|%3")
+                                      .arg(mismatchRecord.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                                      .arg(mismatchRecord.modelType)
+                                      .arg(mismatchRecord.operation);
+                    if (lineName == "ED2生产线") {
+                        m_ed2RecordStatusMap[statusKey] = "出口车型不匹配";
+                        m_ed2ExitStatus = "出口车型不匹配";
+                        m_dataModel->addRecord(mismatchRecord);
+                    } else {
+                        m_ed3RecordStatusMap[statusKey] = "出口车型不匹配";
+                        m_ed3ExitStatus = "出口车型不匹配";
+                        m_dataModelED3->addRecord(mismatchRecord);
+                    }
+                    
+                    qCInfo(logData) << QString("已添加出口车型不匹配记录（满托送出） - 指令车型: %1, 实际车型: %2, 生产线: %3")
+                                   .arg(modelName).arg(actualModelName).arg(lineName);
+                    
+                    // 保存位置数据到数据库
+                    if (lineName == "ED2生产线") {
+                        savePositionDataToDatabase();
+                    } else {
+                        saveED3PositionDataToDatabase();
+                    }
+                    
+                    // 弹窗提示
+                    QString message = QString("出口车型不匹配！\n\n指令车型: %1\n实际车型: %2\n生产线: %3\n\n已记录到数据表中，状态为'出口车型不匹配'。").arg(modelName).arg(actualModelName).arg(lineName);
+                    QMessageBox::warning(this, "出口车型不匹配", message);
+                } else {
+                    // 没有找到正常状态的车型，弹窗提示
+                    QString message = QString("出口操作失败！\n\n未找到匹配的车型。\n\n车型代码: %1\n车型名称: %2\n\n请检查生产线上的车型是否正确。").arg(modelCode).arg(modelName);
+                    QMessageBox::warning(this, "出口操作失败", message);
+                    qCWarning(logData) << QString("出口操作失败 - 未找到匹配的车型，车型代码:%1, 车型名称:%2").arg(modelCode).arg(modelName);
+                }
             }
         } else {
             // 车型未绑定，弹窗提示
@@ -6916,7 +7082,53 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                         qCInfo(logData) << QString("ED2出口（取出）已处理 - 车型代码:0x%1(%2), 车型名称:%3（由信号自动创建记录）")
                                        .arg(modelCodeHexStr).arg(modelCodeStr).arg(modelInfo.name);
                     } else {
-                        qCWarning(logData) << QString("ED2出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
+                        // 匹配失败，检查是否有正常状态的车型（但不匹配）
+                        // 从ED2可视化界面获取位置数据，查找第一个正常状态的车型
+                        QList<PositionData> ed2Positions = ui->ed2LineWidget->getPositionData();
+                        
+                        QString actualModelName = "";
+                        int quantity = 0;
+                        
+                        // 查找ED2中第一个正常状态的车型
+                        for (const PositionData &pos : ed2Positions) {
+                            if (!pos.isEmpty && pos.status == "正常") {
+                                actualModelName = pos.modelType;
+                                quantity = pos.quantity;
+                                break;
+                            }
+                        }
+                        
+                        if (!actualModelName.isEmpty()) {
+                            // 找到了正常状态的车型，但不匹配，创建记录，状态为"出口车型不匹配"
+                            qCWarning(logData) << QString("ED2出口车型不匹配 - 指令车型:%1, 实际车型:%2")
+                                               .arg(modelInfo.name).arg(actualModelName);
+                            
+                            // 创建记录
+                            DataModel::TrayRecord mismatchRecord;
+                            mismatchRecord.recordTime = recordTime;
+                            mismatchRecord.lineName = "ED2生产线";
+                            mismatchRecord.position = "出口";
+                            mismatchRecord.trayType = "满托盘";
+                            mismatchRecord.modelType = modelInfo.name;  // 使用指令车型
+                            mismatchRecord.operation = "物品取出";
+                            
+                            // 设置状态为"出口车型不匹配"
+                            QString statusKey = QString("%1|%2|%3")
+                                              .arg(mismatchRecord.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                                              .arg(mismatchRecord.modelType)
+                                              .arg(mismatchRecord.operation);
+                            m_ed2RecordStatusMap[statusKey] = "出口车型不匹配";
+                            m_ed2ExitStatus = "出口车型不匹配";
+                            m_dataModel->addRecord(mismatchRecord);
+                            
+                            qCInfo(logData) << QString("已添加ED2出口车型不匹配记录 - 指令车型: %1, 实际车型: %2")
+                                           .arg(modelInfo.name).arg(actualModelName);
+                            
+                            // 保存位置数据到数据库
+                            savePositionDataToDatabase();
+                        } else {
+                            qCWarning(logData) << QString("ED2出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
+                        }
                     }
                 } else {
                     qCWarning(logData) << QString("ED2出口 - 车型代码0x%1(%2)不在车型管理中，跳过")
@@ -7025,7 +7237,53 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                         qCInfo(logData) << QString("ED2出口（取出）已处理 - 车型代码:0x%1(%2), 车型名称:%3（由信号自动创建记录）")
                                        .arg(modelCodeHexStr).arg(modelCodeStr).arg(modelInfo.name);
                     } else {
-                        qCWarning(logData) << QString("ED2出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
+                        // 匹配失败，检查是否有正常状态的车型（但不匹配）
+                        // 从ED2可视化界面获取位置数据，查找第一个正常状态的车型
+                        QList<PositionData> ed2Positions = ui->ed2LineWidget->getPositionData();
+                        
+                        QString actualModelName = "";
+                        int quantity = 0;
+                        
+                        // 查找ED2中第一个正常状态的车型
+                        for (const PositionData &pos : ed2Positions) {
+                            if (!pos.isEmpty && pos.status == "正常") {
+                                actualModelName = pos.modelType;
+                                quantity = pos.quantity;
+                                break;
+                            }
+                        }
+                        
+                        if (!actualModelName.isEmpty()) {
+                            // 找到了正常状态的车型，但不匹配，创建记录，状态为"出口车型不匹配"
+                            qCWarning(logData) << QString("ED2出口车型不匹配 - 指令车型:%1, 实际车型:%2")
+                                               .arg(modelInfo.name).arg(actualModelName);
+                            
+                            // 创建记录
+                            DataModel::TrayRecord mismatchRecord;
+                            mismatchRecord.recordTime = recordTime;
+                            mismatchRecord.lineName = "ED2生产线";
+                            mismatchRecord.position = "出口";
+                            mismatchRecord.trayType = "满托盘";
+                            mismatchRecord.modelType = modelInfo.name;  // 使用指令车型
+                            mismatchRecord.operation = "物品取出";
+                            
+                            // 设置状态为"出口车型不匹配"
+                            QString statusKey = QString("%1|%2|%3")
+                                              .arg(mismatchRecord.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                                              .arg(mismatchRecord.modelType)
+                                              .arg(mismatchRecord.operation);
+                            m_ed2RecordStatusMap[statusKey] = "出口车型不匹配";
+                            m_ed2ExitStatus = "出口车型不匹配";
+                            m_dataModel->addRecord(mismatchRecord);
+                            
+                            qCInfo(logData) << QString("已添加ED2出口车型不匹配记录 - 指令车型: %1, 实际车型: %2")
+                                           .arg(modelInfo.name).arg(actualModelName);
+                            
+                            // 保存位置数据到数据库
+                            savePositionDataToDatabase();
+                        } else {
+                            qCWarning(logData) << QString("ED2出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
+                        }
                     }
                 } else {
                     qCWarning(logData) << QString("ED2出口 - 车型代码0x%1(%2)不在车型管理中，跳过")
@@ -7081,7 +7339,53 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                         qCInfo(logData) << QString("ED3出口（取出）已处理 - 车型代码:0x%1(%2), 车型名称:%3（由信号自动创建记录）")
                                        .arg(modelCodeHexStr).arg(modelCodeStr).arg(modelInfo.name);
                     } else {
-                        qCWarning(logData) << QString("ED3出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
+                        // 匹配失败，检查是否有正常状态的车型（但不匹配）
+                        // 从ED3可视化界面获取位置数据，查找第一个正常状态的车型
+                        QList<PositionData> ed3Positions = ui->ed3LineWidget->getPositionData();
+                        
+                        QString actualModelName = "";
+                        int quantity = 0;
+                        
+                        // 查找ED3中第一个正常状态的车型
+                        for (const PositionData &pos : ed3Positions) {
+                            if (!pos.isEmpty && pos.status == "正常") {
+                                actualModelName = pos.modelType;
+                                quantity = pos.quantity;
+                                break;
+                            }
+                        }
+                        
+                        if (!actualModelName.isEmpty()) {
+                            // 找到了正常状态的车型，但不匹配，创建记录，状态为"出口车型不匹配"
+                            qCWarning(logData) << QString("ED3出口车型不匹配 - 指令车型:%1, 实际车型:%2")
+                                               .arg(modelInfo.name).arg(actualModelName);
+                            
+                            // 创建记录
+                            DataModel::TrayRecord mismatchRecord;
+                            mismatchRecord.recordTime = recordTime;
+                            mismatchRecord.lineName = "ED3生产线";
+                            mismatchRecord.position = "出口";
+                            mismatchRecord.trayType = "满托盘";
+                            mismatchRecord.modelType = modelInfo.name;  // 使用指令车型
+                            mismatchRecord.operation = "物品取出";
+                            
+                            // 设置状态为"出口车型不匹配"
+                            QString statusKey = QString("%1|%2|%3")
+                                              .arg(mismatchRecord.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                                              .arg(mismatchRecord.modelType)
+                                              .arg(mismatchRecord.operation);
+                            m_ed3RecordStatusMap[statusKey] = "出口车型不匹配";
+                            m_ed3ExitStatus = "出口车型不匹配";
+                            m_dataModelED3->addRecord(mismatchRecord);
+                            
+                            qCInfo(logData) << QString("已添加ED3出口车型不匹配记录 - 指令车型: %1, 实际车型: %2")
+                                           .arg(modelInfo.name).arg(actualModelName);
+                            
+                            // 保存位置数据到数据库
+                            saveED3PositionDataToDatabase();
+                        } else {
+                            qCWarning(logData) << QString("ED3出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
+                        }
                     }
                 } else {
                     qCWarning(logData) << QString("ED3出口 - 车型代码0x%1不在车型管理中，跳过")
@@ -7188,7 +7492,53 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                         qCInfo(logData) << QString("ED3出口（取出）已处理 - 车型代码:0x%1(%2), 车型名称:%3（由信号自动创建记录）")
                                        .arg(modelCodeHexStr).arg(modelCodeStr).arg(modelInfo.name);
                     } else {
-                        qCWarning(logData) << QString("ED3出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
+                        // 匹配失败，检查是否有正常状态的车型（但不匹配）
+                        // 从ED3可视化界面获取位置数据，查找第一个正常状态的车型
+                        QList<PositionData> ed3Positions = ui->ed3LineWidget->getPositionData();
+                        
+                        QString actualModelName = "";
+                        int quantity = 0;
+                        
+                        // 查找ED3中第一个正常状态的车型
+                        for (const PositionData &pos : ed3Positions) {
+                            if (!pos.isEmpty && pos.status == "正常") {
+                                actualModelName = pos.modelType;
+                                quantity = pos.quantity;
+                                break;
+                            }
+                        }
+                        
+                        if (!actualModelName.isEmpty()) {
+                            // 找到了正常状态的车型，但不匹配，创建记录，状态为"出口车型不匹配"
+                            qCWarning(logData) << QString("ED3出口车型不匹配 - 指令车型:%1, 实际车型:%2")
+                                               .arg(modelInfo.name).arg(actualModelName);
+                            
+                            // 创建记录
+                            DataModel::TrayRecord mismatchRecord;
+                            mismatchRecord.recordTime = recordTime;
+                            mismatchRecord.lineName = "ED3生产线";
+                            mismatchRecord.position = "出口";
+                            mismatchRecord.trayType = "满托盘";
+                            mismatchRecord.modelType = modelInfo.name;  // 使用指令车型
+                            mismatchRecord.operation = "物品取出";
+                            
+                            // 设置状态为"出口车型不匹配"
+                            QString statusKey = QString("%1|%2|%3")
+                                              .arg(mismatchRecord.recordTime.toString("yyyy-MM-dd hh:mm:ss"))
+                                              .arg(mismatchRecord.modelType)
+                                              .arg(mismatchRecord.operation);
+                            m_ed3RecordStatusMap[statusKey] = "出口车型不匹配";
+                            m_ed3ExitStatus = "出口车型不匹配";
+                            m_dataModelED3->addRecord(mismatchRecord);
+                            
+                            qCInfo(logData) << QString("已添加ED3出口车型不匹配记录 - 指令车型: %1, 实际车型: %2")
+                                           .arg(modelInfo.name).arg(actualModelName);
+                            
+                            // 保存位置数据到数据库
+                            saveED3PositionDataToDatabase();
+                        } else {
+                            qCWarning(logData) << QString("ED3出口 - 未找到匹配的车型: %1").arg(modelInfo.name);
+                        }
                     }
                 } else {
                     qCWarning(logData) << QString("ED3出口 - 车型代码0x%1不在车型管理中，跳过")
