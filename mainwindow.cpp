@@ -311,41 +311,36 @@ void MainWindow::setupConnections()
                     emptyTrayItem->setText("0");
                 }
                 
-                // 如果修改的是实托盘列（列8），根据实托盘数自动计算数量
-                if (column == 8) {
-                    // 从车型管理获取绑定的数量
-                    int quantityPerTray = 0;
-                    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
-                    for (const auto &model : models) {
-                        if (model.code == warehouse.modelCode || model.name == warehouse.modelName) {
-                            quantityPerTray = model.quantity;
-                            break;
-                        }
-                    }
-                    
-                    if (quantityPerTray > 0) {
-                        // 计算数量 = 实托盘数 * 绑定的数量
-                        warehouse.quantity = warehouse.fullTrayCount * quantityPerTray;
-                        // 更新数量列的显示
-                        quantityItem->setText(QString::number(warehouse.quantity));
-                        qCInfo(logData) << QString("实托盘修改，自动计算数量 - 车型:%1, 实托盘:%2, 每托盘数量:%3, 计算后数量:%4")
-                                       .arg(warehouse.modelName).arg(warehouse.fullTrayCount)
-                                       .arg(quantityPerTray).arg(warehouse.quantity);
-                    } else {
-                        // 如果找不到绑定的数量，使用原来的数量
-                        warehouse.quantity = quantityItem->text().toInt();
-                        qCWarning(logData) << QString("未找到车型%1的绑定数量，使用原数量:%2")
-                                          .arg(warehouse.modelName).arg(warehouse.quantity);
-                    }
-                } else {
-                    // 修改的是其他列，数量不变
-                    warehouse.quantity = quantityItem->text().toInt();
-                }
-                
                 // 更新合计列（ED线 + 实托盘）
                 int totalCount = warehouse.edLineCount + warehouse.fullTrayCount;
                 if (totalItem) {
                     totalItem->setText(QString::number(totalCount));
+                }
+                
+                // 更新数量列（由合计列乘以系数）
+                int quantityPerTray = 0;
+                QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+                for (const auto &model : models) {
+                    if (model.code == warehouse.modelCode || model.name == warehouse.modelName) {
+                        quantityPerTray = model.quantity;
+                        break;
+                    }
+                }
+                
+                if (quantityPerTray > 0) {
+                    // 计算数量 = 合计列 * 绑定的数量
+                    int calculatedQuantity = totalCount * quantityPerTray;
+                    warehouse.quantity = calculatedQuantity;
+                    // 更新数量列的显示
+                    quantityItem->setText(QString::number(calculatedQuantity));
+                    qCInfo(logData) << QString("合计列变化，自动计算数量 - 车型:%1, 合计:%2, 每托盘数量:%3, 计算后数量:%4")
+                                   .arg(warehouse.modelName).arg(totalCount)
+                                   .arg(quantityPerTray).arg(calculatedQuantity);
+                } else {
+                    // 如果找不到绑定的数量，使用原来的数量
+                    warehouse.quantity = quantityItem->text().toInt();
+                    qCWarning(logData) << QString("未找到车型%1的绑定数量，使用原数量:%2")
+                                      .arg(warehouse.modelName).arg(warehouse.quantity);
                 }
                 
                 saveWarehouseAreaToDatabase(warehouse);
@@ -354,9 +349,9 @@ void MainWindow::setupConnections()
                                .arg(warehouse.edLineCount).arg(warehouse.fullTrayCount)
                                .arg(warehouse.emptyTrayCount).arg(totalCount);
                 
-                // 如果修改的是最大在库、标准在库、最小在库、警戒在库或实托盘列，更新实托盘列的颜色
-                if (column == 2 || column == 3 || column == 4 || column == 5 || column == 8) {
-                    updateFullTrayItemColor(row);
+                // 如果修改的是最大在库、标准在库、最小在库、警戒在库、ED线或实托盘列，更新合计列的颜色
+                if (column == 2 || column == 3 || column == 4 || column == 5 || column == 7 || column == 8) {
+                    updateTotalItemColor(row);
                 }
             }
         }
@@ -407,7 +402,7 @@ void MainWindow::setupConnections()
     qCInfo(logData) << "服务端TCP工作线程已启动";
     
     // 定时上报定时器设置
-    m_reportTimer->setInterval(3000);  // 3秒间隔
+    m_reportTimer->setInterval(1000);  // 1秒间隔
     connect(m_reportTimer, &QTimer::timeout, this, &MainWindow::onReportTimerTimeout);
     qCInfo(logData) << "定时上报定时器已初始化";
     
@@ -512,13 +507,24 @@ void MainWindow::setupTable()
     ui->tableWidget->setSortingEnabled(false);
     ui->tableWidget->setEditTriggers(QAbstractItemView::NoEditTriggers);  // 设置为只读
     
-    // 设置ED2统计表格列数为6列
-    ui->tableWidget->setColumnCount(6);
+    // 设置ED2统计表格列数为9列
+    ui->tableWidget->setColumnCount(9);
     
-    // 设置ED2统计表格表头（6列：车型名称、托数、车型名称、托数、车型名称、托数）
+    // 设置ED2统计表格表头（9列：车型名称、搬出统计、ED线数量、车型名称、搬出统计、ED线数量、车型名称、搬出统计、ED线数量）
     QStringList statisticsHeaders;
-    statisticsHeaders << "车型名称" << "托数" << "车型名称" << "托数" << "车型名称" << "托数";
+    statisticsHeaders << "车型名称" << "搬出统计" << "ED线数量" << "车型名称" << "搬出统计" << "ED线数量" << "车型名称" << "搬出统计" << "ED线数量";
     ui->tableWidget->setHorizontalHeaderLabels(statisticsHeaders);
+    
+    // 设置ED2统计表格列宽（减小搬出统计和ED线数量列宽度）
+    ui->tableWidget->setColumnWidth(0, 120);  // 车型名称
+    ui->tableWidget->setColumnWidth(1, 60);   // 搬出统计
+    ui->tableWidget->setColumnWidth(2, 60);   // ED线数量
+    ui->tableWidget->setColumnWidth(3, 120);  // 车型名称
+    ui->tableWidget->setColumnWidth(4, 60);   // 搬出统计
+    ui->tableWidget->setColumnWidth(5, 60);   // ED线数量
+    ui->tableWidget->setColumnWidth(6, 120);  // 车型名称
+    ui->tableWidget->setColumnWidth(7, 60);   // 搬出统计
+    ui->tableWidget->setColumnWidth(8, 60);   // ED线数量
     
     // 设置ED3统计表格属性
     ui->tableWidget_2->setAlternatingRowColors(true);
@@ -526,13 +532,24 @@ void MainWindow::setupTable()
     ui->tableWidget_2->setSortingEnabled(false);
     ui->tableWidget_2->setEditTriggers(QAbstractItemView::NoEditTriggers);  // 设置为只读
     
-    // 设置ED3统计表格列数为6列
-    ui->tableWidget_2->setColumnCount(6);
+    // 设置ED3统计表格列数为9列
+    ui->tableWidget_2->setColumnCount(9);
     
-    // 设置ED3统计表格表头（6列：车型名称、托数、车型名称、托数、车型名称、托数）
+    // 设置ED3统计表格表头（9列：车型名称、搬出统计、ED线数量、车型名称、搬出统计、ED线数量、车型名称、搬出统计、ED线数量）
     QStringList ed3StatisticsHeaders;
-    ed3StatisticsHeaders << "车型名称" << "托数" << "车型名称" << "托数" << "车型名称" << "托数";
+    ed3StatisticsHeaders << "车型名称" << "搬出统计" << "ED线数量" << "车型名称" << "搬出统计" << "ED线数量" << "车型名称" << "搬出统计" << "ED线数量";
     ui->tableWidget_2->setHorizontalHeaderLabels(ed3StatisticsHeaders);
+    
+    // 设置ED3统计表格列宽（减小搬出统计和ED线数量列宽度）
+    ui->tableWidget_2->setColumnWidth(0, 120);  // 车型名称
+    ui->tableWidget_2->setColumnWidth(1, 60);   // 搬出统计
+    ui->tableWidget_2->setColumnWidth(2, 60);   // ED线数量
+    ui->tableWidget_2->setColumnWidth(3, 120);  // 车型名称
+    ui->tableWidget_2->setColumnWidth(4, 60);   // 搬出统计
+    ui->tableWidget_2->setColumnWidth(5, 60);   // ED线数量
+    ui->tableWidget_2->setColumnWidth(6, 120);  // 车型名称
+    ui->tableWidget_2->setColumnWidth(7, 60);   // 搬出统计
+    ui->tableWidget_2->setColumnWidth(8, 60);   // ED线数量
     
     // 设置AGT滑槽记录表格
     setupAgtSlotTable();
@@ -1265,6 +1282,9 @@ void MainWindow::onED3DataExitedWithStatus(const QString &modelType, const QStri
         statusText = "正常取出";
     }
     statusBar()->showMessage(QString("ED3线物品%1: %2 - 数量: %3").arg(statusText).arg(modelType).arg(quantity));
+    
+    // 更新统计表格（出口时ED线数量减少）
+    updateED3StatisticsTable();
 }
 
 void MainWindow::onED2DataExited(const QString &modelType, const QString &quantity)
@@ -1326,6 +1346,9 @@ void MainWindow::onED2DataExited(const QString &modelType, const QString &quanti
     
     // 更新状态栏
     statusBar()->showMessage(QString("ED2线物品取出: %1 - 数量: %2").arg(modelType).arg(quantity));
+    
+    // 更新统计表格（出口时ED线数量减少）
+    updateED2StatisticsTable();
 }
 
 void MainWindow::onED2DataExitedWithStatus(const QString &modelType, const QString &quantity, const QString &status)
@@ -1399,6 +1422,9 @@ void MainWindow::onED2DataExitedWithStatus(const QString &modelType, const QStri
         statusText = "正常取出";
     }
     statusBar()->showMessage(QString("ED2线物品%1: %2 - 数量: %3").arg(statusText).arg(modelType).arg(quantity));
+    
+    // 更新统计表格（出口时ED线数量减少）
+    updateED2StatisticsTable();
 }
 
 void MainWindow::addTableRow(const DataModel::TrayRecord &record)
@@ -2183,13 +2209,15 @@ void MainWindow::onModelAdded(const ModelManager::ModelInfo &model)
         addWarehouseTableRow(warehouse);
         saveWarehouseAreaToDatabase(warehouse);
         qCInfo(logData) << QString("车型已添加到库存区 - 代码:%1, 名称:%2").arg(model.code).arg(model.name);
+        
+        // 只有在非加载数据时才更新统计表格（避免启动时频繁更新）
+        // 更新ED2统计表格
+        updateED2StatisticsTable();
+        
+        // 更新ED3统计表格
+        updateED3StatisticsTable();
     }
-    
-    // 更新ED2统计表格
-    updateED2StatisticsTable();
-    
-    // 更新ED3统计表格
-    updateED3StatisticsTable();
+    // 加载数据时不更新统计表格，等所有数据加载完成后再统一更新
 }
 
 void MainWindow::onModelRemoved(const QString &code)
@@ -2422,8 +2450,27 @@ void MainWindow::updateED2StatisticsTable()
         modelTrayCount[modelName]++;
     }
     
-    // 确保表格有6列
-    ui->tableWidget->setColumnCount(6);
+    // 统计每个车型的ED线数量（从ED2可视化界面中统计）
+    QMap<QString, int> modelEdLineCount;  // 车型名称 -> ED线数量
+    
+    // 初始化所有车型的ED线数量为0
+    for (const ModelManager::ModelInfo &model : allModels) {
+        modelEdLineCount[model.name] = 0;
+    }
+    
+    // 从可视化界面获取ED2位置数据，统计每个车型的托数（每个槽位算1托，不乘quantity）
+    QList<PositionData> ed2Positions = ui->ed2LineWidget->getPositionData();
+    for (const PositionData &pos : ed2Positions) {
+        if (!pos.isEmpty && !pos.modelType.isEmpty()) {
+            QString modelName = pos.modelType;
+            if (modelEdLineCount.contains(modelName)) {
+                modelEdLineCount[modelName] += 1;  // 每个槽位算1托，不乘车型绑定的数量
+            }
+        }
+    }
+    
+    // 确保表格有9列
+    ui->tableWidget->setColumnCount(9);
     
     // 计算需要的行数（每行显示3个车型，所以需要 (车型数 + 2) / 3 行）
     int rowCount = (allModels.size() + 2) / 3;
@@ -2433,26 +2480,32 @@ void MainWindow::updateED2StatisticsTable()
     for (int i = 0; i < allModels.size(); ++i) {
         const ModelManager::ModelInfo &model = allModels[i];
         int row = i / 3;  // 每行3个车型
-        int col = (i % 3) * 2;  // 第一组：col=0,1；第二组：col=2,3；第三组：col=4,5
+        int col = (i % 3) * 3;  // 第一组：col=0,1,2；第二组：col=3,4,5；第三组：col=6,7,8
         
         // 设置车型名称
         QTableWidgetItem *nameItem = new QTableWidgetItem(model.name);
         nameItem->setTextAlignment(Qt::AlignCenter);
         ui->tableWidget->setItem(row, col, nameItem);
         
-        // 设置托数
+        // 设置搬出统计
         int trayCount = modelTrayCount.value(model.name, 0);
         QTableWidgetItem *trayItem = new QTableWidgetItem(QString::number(trayCount));
         trayItem->setTextAlignment(Qt::AlignCenter);
         ui->tableWidget->setItem(row, col + 1, trayItem);
+        
+        // 设置ED线数量
+        int edLineCount = modelEdLineCount.value(model.name, 0);
+        QTableWidgetItem *edLineItem = new QTableWidgetItem(QString::number(edLineCount));
+        edLineItem->setTextAlignment(Qt::AlignCenter);
+        ui->tableWidget->setItem(row, col + 2, edLineItem);
     }
     
     // 如果车型数不是3的倍数，清空最后一行的剩余列
     int remainder = allModels.size() % 3;
     if (remainder != 0) {
         int lastRow = rowCount - 1;
-        // 从剩余位置开始清空到第6列
-        for (int col = remainder * 2; col < 6; col++) {
+        // 从剩余位置开始清空到第9列
+        for (int col = remainder * 3; col < 9; col++) {
             if (ui->tableWidget->item(lastRow, col) == nullptr) {
                 QTableWidgetItem *emptyItem = new QTableWidgetItem("");
                 emptyItem->setTextAlignment(Qt::AlignCenter);
@@ -2551,8 +2604,27 @@ void MainWindow::updateED3StatisticsTable()
         modelTrayCount[modelName]++;
     }
     
-    // 确保表格有6列
-    ui->tableWidget_2->setColumnCount(6);
+    // 统计每个车型的ED线数量（从ED3可视化界面中统计）
+    QMap<QString, int> modelEdLineCount;  // 车型名称 -> ED线数量
+    
+    // 初始化所有车型的ED线数量为0
+    for (const ModelManager::ModelInfo &model : allModels) {
+        modelEdLineCount[model.name] = 0;
+    }
+    
+    // 从可视化界面获取ED3位置数据，统计每个车型的托数（每个槽位算1托，不乘quantity）
+    QList<PositionData> ed3Positions = ui->ed3LineWidget->getPositionData();
+    for (const PositionData &pos : ed3Positions) {
+        if (!pos.isEmpty && !pos.modelType.isEmpty()) {
+            QString modelName = pos.modelType;
+            if (modelEdLineCount.contains(modelName)) {
+                modelEdLineCount[modelName] += 1;  // 每个槽位算1托，不乘车型绑定的数量
+            }
+        }
+    }
+    
+    // 确保表格有9列
+    ui->tableWidget_2->setColumnCount(9);
     
     // 计算需要的行数（每行显示3个车型，所以需要 (车型数 + 2) / 3 行）
     int rowCount = (allModels.size() + 2) / 3;
@@ -2562,26 +2634,32 @@ void MainWindow::updateED3StatisticsTable()
     for (int i = 0; i < allModels.size(); ++i) {
         const ModelManager::ModelInfo &model = allModels[i];
         int row = i / 3;  // 每行3个车型
-        int col = (i % 3) * 2;  // 第一组：col=0,1；第二组：col=2,3；第三组：col=4,5
+        int col = (i % 3) * 3;  // 第一组：col=0,1,2；第二组：col=3,4,5；第三组：col=6,7,8
         
         // 设置车型名称
         QTableWidgetItem *nameItem = new QTableWidgetItem(model.name);
         nameItem->setTextAlignment(Qt::AlignCenter);
         ui->tableWidget_2->setItem(row, col, nameItem);
         
-        // 设置托数
+        // 设置搬出统计
         int trayCount = modelTrayCount.value(model.name, 0);
         QTableWidgetItem *trayItem = new QTableWidgetItem(QString::number(trayCount));
         trayItem->setTextAlignment(Qt::AlignCenter);
         ui->tableWidget_2->setItem(row, col + 1, trayItem);
+        
+        // 设置ED线数量
+        int edLineCount = modelEdLineCount.value(model.name, 0);
+        QTableWidgetItem *edLineItem = new QTableWidgetItem(QString::number(edLineCount));
+        edLineItem->setTextAlignment(Qt::AlignCenter);
+        ui->tableWidget_2->setItem(row, col + 2, edLineItem);
     }
     
     // 如果车型数不是3的倍数，清空最后一行的剩余列
     int remainder = allModels.size() % 3;
     if (remainder != 0) {
         int lastRow = rowCount - 1;
-        // 从剩余位置开始清空到第6列
-        for (int col = remainder * 2; col < 6; col++) {
+        // 从剩余位置开始清空到第9列
+        for (int col = remainder * 3; col < 9; col++) {
             if (ui->tableWidget_2->item(lastRow, col) == nullptr) {
                 QTableWidgetItem *emptyItem = new QTableWidgetItem("");
                 emptyItem->setTextAlignment(Qt::AlignCenter);
@@ -3594,6 +3672,10 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
                     savePositionDataToDatabase();
                     saveED3PositionDataToDatabase();
                     
+                    // 更新统计表格（入口时ED线数量增加）
+                    updateED2StatisticsTable();
+                    updateED3StatisticsTable();
+                    
                     // 检查出口位置是否异常，如果是则立即取出
                     checkAndRemoveAbnormalExit("ED2");
                     checkAndRemoveAbnormalExit("ED3");
@@ -3670,6 +3752,10 @@ void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, uns
                     // 保存位置数据到数据库
                     savePositionDataToDatabase();
                     saveED3PositionDataToDatabase();
+                    
+                    // 更新统计表格（入口时ED线数量增加）
+                    updateED2StatisticsTable();
+                    updateED3StatisticsTable();
                     
                     // 检查出口位置是否异常，如果是则立即取出
                     checkAndRemoveAbnormalExit("ED2");
@@ -4300,6 +4386,9 @@ void MainWindow::onED2PositionDoubleClicked(int position)
                 
                 statusBar()->showMessage(QString("ED2位置%1已清空").arg(position));
                 
+                // 更新ED2统计表格（清空车型后ED线数量需要更新）
+                updateED2StatisticsTable();
+                
                 // 检查出口位置（位置0）是否异常，如果是则立即取出
                 checkAndRemoveAbnormalExit("ED2");
             } else {
@@ -4366,6 +4455,9 @@ void MainWindow::onED2PositionDoubleClicked(int position)
                                 .arg(position)
                                 .arg(newModelName)
                                 .arg(newStatus));
+        
+        // 更新ED2统计表格（添加或修改车型后ED线数量需要更新）
+        updateED2StatisticsTable();
         
         // 检查出口位置（位置0）是否异常，如果是则立即取出
         checkAndRemoveAbnormalExit("ED2");
@@ -4452,6 +4544,9 @@ void MainWindow::onED3PositionDoubleClicked(int position)
                 
                 statusBar()->showMessage(QString("ED3位置%1已清空").arg(position));
                 
+                // 更新ED3统计表格（清空车型后ED线数量需要更新）
+                updateED3StatisticsTable();
+                
                 // 检查出口位置（位置0）是否异常，如果是则立即取出
                 checkAndRemoveAbnormalExit("ED3");
             } else {
@@ -4518,6 +4613,9 @@ void MainWindow::onED3PositionDoubleClicked(int position)
                                 .arg(position)
                                 .arg(newModelName)
                                 .arg(newStatus));
+        
+        // 更新ED3统计表格（添加或修改车型后ED线数量需要更新）
+        updateED3StatisticsTable();
         
         // 检查出口位置（位置0）是否异常，如果是则立即取出
         checkAndRemoveAbnormalExit("ED3");
@@ -4970,11 +5068,6 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
     }
     ui->tableWidget_warehouse->setItem(row, 5, alertStockItem);
     
-    // 数量 - 始终不可编辑，会根据实托盘数自动计算
-    QTableWidgetItem *quantityItem = new QTableWidgetItem(QString::number(warehouse.quantity));
-    quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
-    ui->tableWidget_warehouse->setItem(row, 6, quantityItem);
-    
     // ED线 - 根据编辑权限设置是否可编辑
     QTableWidgetItem *edLineItem = new QTableWidgetItem(QString::number(warehouse.edLineCount));
     if (m_warehouseEditEnabled) {
@@ -4999,6 +5092,20 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
     totalItem->setFlags(totalItem->flags() & ~Qt::ItemIsEditable);
     ui->tableWidget_warehouse->setItem(row, 9, totalItem);
     
+    // 数量 - 始终不可编辑，由合计列乘以系数（车型绑定的quantity）
+    int quantityPerTray = 0;
+    QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    for (const auto &model : models) {
+        if (model.code == warehouse.modelCode || model.name == warehouse.modelName) {
+            quantityPerTray = model.quantity;
+            break;
+        }
+    }
+    int calculatedQuantity = totalCount * quantityPerTray;
+    QTableWidgetItem *quantityItem = new QTableWidgetItem(QString::number(calculatedQuantity));
+    quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
+    ui->tableWidget_warehouse->setItem(row, 6, quantityItem);
+    
     // 空托盘（个）- 根据编辑权限设置是否可编辑
     // 特殊处理：31311和31312的空托盘显示为0
     int displayEmptyTrayCount = warehouse.emptyTrayCount;
@@ -5022,8 +5129,8 @@ void MainWindow::addWarehouseTableRow(const WarehouseArea &warehouse)
     }
     ui->tableWidget_warehouse->setItem(row, 11, backupStockItem);
     
-    // 更新实托盘列的颜色
-    updateFullTrayItemColor(row);
+    // 更新合计列的颜色
+    updateTotalItemColor(row);
     
     // 检查筛选条件，如果新行不符合筛选条件则隐藏
     QMap<int, QString> *filters = getFiltersForTable(ui->tableWidget_warehouse);
@@ -5114,16 +5221,6 @@ void MainWindow::updateWarehouseTableRow(const WarehouseArea &warehouse)
                 }
                 ui->tableWidget_warehouse->setItem(i, 5, alertStockItem);
             }
-            // 更新数量（确保不可编辑）
-            QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 6);
-            if (quantityItem) {
-                quantityItem->setText(QString::number(warehouse.quantity));
-                quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
-            } else {
-                quantityItem = new QTableWidgetItem(QString::number(warehouse.quantity));
-                quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
-                ui->tableWidget_warehouse->setItem(i, 6, quantityItem);
-            }
             // 更新ED线数量
             QTableWidgetItem *edLineItem = ui->tableWidget_warehouse->item(i, 7);
             if (edLineItem) {
@@ -5158,6 +5255,25 @@ void MainWindow::updateWarehouseTableRow(const WarehouseArea &warehouse)
                 totalItem->setFlags(totalItem->flags() & ~Qt::ItemIsEditable);
                 ui->tableWidget_warehouse->setItem(i, 9, totalItem);
             }
+            // 更新数量（由合计列乘以系数）
+            int quantityPerTray = 0;
+            QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+            for (const auto &model : models) {
+                if (model.code == warehouse.modelCode || model.name == warehouse.modelName) {
+                    quantityPerTray = model.quantity;
+                    break;
+                }
+            }
+            int calculatedQuantity = totalCount * quantityPerTray;
+            QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 6);
+            if (quantityItem) {
+                quantityItem->setText(QString::number(calculatedQuantity));
+                quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
+            } else {
+                quantityItem = new QTableWidgetItem(QString::number(calculatedQuantity));
+                quantityItem->setFlags(quantityItem->flags() & ~Qt::ItemIsEditable);
+                ui->tableWidget_warehouse->setItem(i, 6, quantityItem);
+            }
             // 更新空托盘数量
             // 特殊处理：31311和31312的空托盘显示为0
             QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(i, 10);
@@ -5180,8 +5296,8 @@ void MainWindow::updateWarehouseTableRow(const WarehouseArea &warehouse)
                 ui->tableWidget_warehouse->setItem(i, 11, backupStockItem);
             }
             
-            // 更新实托盘列的颜色
-            updateFullTrayItemColor(i);
+            // 更新合计列的颜色
+            updateTotalItemColor(i);
             
             break;
         }
@@ -5220,19 +5336,19 @@ void MainWindow::loadWarehouseAreasFromDatabase()
         addWarehouseTableRow(warehouse);
     }
     
-    // 为所有行更新实托盘列的颜色
+    // 为所有行更新合计列的颜色
     for (int i = 0; i < ui->tableWidget_warehouse->rowCount(); ++i) {
-        updateFullTrayItemColor(i);
+        updateTotalItemColor(i);
     }
     
     qCInfo(logData) << QString("加载了%1条库区数据").arg(warehouses.size());
 }
 
-void MainWindow::updateFullTrayItemColor(int row)
+void MainWindow::updateTotalItemColor(int row)
 {
-    // 获取实托盘列（列8）的item
-    QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(row, 8);
-    if (!fullTrayItem) {
+    // 获取合计列（列9）的item
+    QTableWidgetItem *totalItem = ui->tableWidget_warehouse->item(row, 9);
+    if (!totalItem) {
         return;
     }
     
@@ -5243,37 +5359,37 @@ void MainWindow::updateFullTrayItemColor(int row)
     
     if (!maxStockItem || !minStockItem) {
         // 如果最大或最小在库为空，恢复默认颜色
-        fullTrayItem->setBackground(QBrush());
-        fullTrayItem->setForeground(QBrush());
+        totalItem->setBackground(QBrush());
+        totalItem->setForeground(QBrush());
         return;
     }
     
-    int fullTrayCount = fullTrayItem->text().toInt();
+    int totalCount = totalItem->text().toInt();
     int maxStockPerUnit = maxStockItem->text().toInt();
     int minStockPerUnit = minStockItem->text().toInt();
     int alertStockPerUnit = alertStockItem ? alertStockItem->text().toInt() : 0;
     
-    // 根据实托盘数量与最大/最小/警戒在库比较来设置颜色
+    // 根据合计数量与最大/最小/警戒在库比较来设置颜色
     // 优先级：超过最大在库 > 少于最小在库或少于警戒在库 > 正常范围
     bool needColor = false;
     
-    if (maxStockPerUnit > 0 && fullTrayCount > maxStockPerUnit) {
+    if (maxStockPerUnit > 0 && totalCount > maxStockPerUnit) {
         // 超过最大在库，设置为黄色背景，黑色文字
-        fullTrayItem->setBackground(QColor("#ffd93d"));
-        fullTrayItem->setForeground(QColor("black"));
+        totalItem->setBackground(QColor("#ffd93d"));
+        totalItem->setForeground(QColor("black"));
         needColor = true;
-    } else if ((minStockPerUnit > 0 && fullTrayCount < minStockPerUnit) || 
-               (alertStockPerUnit > 0 && fullTrayCount < alertStockPerUnit)) {
+    } else if ((minStockPerUnit > 0 && totalCount < minStockPerUnit) || 
+               (alertStockPerUnit > 0 && totalCount < alertStockPerUnit)) {
         // 少于最小在库或少于警戒在库，设置为红色背景，白色文字
-        fullTrayItem->setBackground(QColor("#ff6b6b"));
-        fullTrayItem->setForeground(QColor("white"));
+        totalItem->setBackground(QColor("#ff6b6b"));
+        totalItem->setForeground(QColor("white"));
         needColor = true;
     }
     
     // 如果不需要设置颜色，恢复默认颜色
     if (!needColor) {
-        fullTrayItem->setBackground(QBrush());
-        fullTrayItem->setForeground(QBrush());
+        totalItem->setBackground(QBrush());
+        totalItem->setForeground(QBrush());
     }
 }
 
@@ -7161,6 +7277,8 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                     // 更新库区管理：ED线+1
                     updateWarehouseOnEntry(modelInfo.name);
                     savePositionDataToDatabase();
+                    // 更新统计表格（入口时ED线数量增加）
+                    updateED2StatisticsTable();
                     checkAndRemoveAbnormalExit("ED2");
                     
                     qCInfo(logData) << QString("ED2入口（进入）已处理 - 车型代码:0x%1(%2), 车型名称:%3")
@@ -7197,6 +7315,8 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                     // 更新库区管理：ED线+1
                     updateWarehouseOnEntry(modelInfo.name);
                     savePositionDataToDatabase();
+                    // 更新统计表格（入口时ED线数量增加）
+                    updateED2StatisticsTable();
                     checkAndRemoveAbnormalExit("ED2");
                     
                     qCInfo(logData) << QString("ED2入口（进入）已处理 - 车型代码:0x%1(%2), 车型名称:%3")
@@ -7416,6 +7536,8 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                     // 更新可视化界面（进入会导致托盘往前移动）
                     ui->ed3LineWidget->addDataAtEntry(modelInfo.name, modelInfo.quantity, modelInfo.color);
                     saveED3PositionDataToDatabase();
+                    // 更新统计表格（入口时ED线数量增加）
+                    updateED3StatisticsTable();
                     checkAndRemoveAbnormalExit("ED3");
                     
                     qCInfo(logData) << QString("ED3入口（进入）已处理 - 车型代码:0x%1(%2), 车型名称:%3")
@@ -7452,6 +7574,8 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                     // 更新库区管理：ED线+1
                     updateWarehouseOnEntry(modelInfo.name);
                     saveED3PositionDataToDatabase();
+                    // 更新统计表格（入口时ED线数量增加）
+                    updateED3StatisticsTable();
                     checkAndRemoveAbnormalExit("ED3");
                     
                     qCInfo(logData) << QString("ED3入口（进入）已处理 - 车型代码:0x%1(%2), 车型名称:%3")
@@ -7925,7 +8049,7 @@ void MainWindow::startPeriodicReport()
     
     m_reportStep = 0;  // 重置步骤
     m_reportTimer->start();
-    qCInfo(logData) << "定时上报已启动，每3秒发送一个部分，12秒完成一轮";
+    qCInfo(logData) << "定时上报已启动，每1秒发送一个部分，4秒完成一轮";
 }
 
 void MainWindow::stopPeriodicReport()
@@ -7963,8 +8087,6 @@ void MainWindow::sendSlotInfoToServer()
         qCDebug(logData) << "服务端未连接，跳过发送槽位信息";
         return;
     }
-    
-    qCInfo(logData) << "开始发送ED槽位信息";
     
     QJsonObject rootObj;
     rootObj["action"] = "show";
@@ -8013,7 +8135,6 @@ void MainWindow::sendSlotInfoToServer()
     QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
     
     m_serverTcpWorkerThread->sendString(jsonData);
-    qCInfo(logData) << "ED槽位信息已发送到服务端";
 }
 
 void MainWindow::sendStatisticsToServer()
@@ -8022,8 +8143,6 @@ void MainWindow::sendStatisticsToServer()
         qCDebug(logData) << "服务端未连接，跳过发送统计信息";
         return;
     }
-    
-    qCInfo(logData) << "开始发送ED统计信息";
     
     // 确保统计表格已更新
     updateED2StatisticsTable();
@@ -8040,41 +8159,47 @@ void MainWindow::sendStatisticsToServer()
     QJsonArray ed2StatisticsArray;
     QTableWidget *ed2Table = ui->tableWidget;
     for (int row = 0; row < ed2Table->rowCount(); row++) {
-        // 第一组：第0列是车型名称，第1列是托数
+        // 第一组：第0列是车型名称，第1列是搬出统计，第2列是ED线数量
         QTableWidgetItem *nameItem1 = ed2Table->item(row, 0);
         QTableWidgetItem *trayItem1 = ed2Table->item(row, 1);
-        if (nameItem1 && trayItem1) {
+        QTableWidgetItem *edLineItem1 = ed2Table->item(row, 2);
+        if (nameItem1 && trayItem1 && edLineItem1) {
             QString modelName = nameItem1->text().trimmed();
             if (!modelName.isEmpty()) {
                 QJsonObject statObj;
                 statObj["modelName"] = modelName;
-                statObj["trayCount"] = trayItem1->text().toInt();
+                statObj["trayCount"] = edLineItem1->text().toInt();  // 改为上报ED线数量
+                statObj["edLineCount"] = edLineItem1->text().toInt();
                 ed2StatisticsArray.append(statObj);
             }
         }
         
-        // 第二组：第2列是车型名称，第3列是托数
-        QTableWidgetItem *nameItem2 = ed2Table->item(row, 2);
-        QTableWidgetItem *trayItem2 = ed2Table->item(row, 3);
-        if (nameItem2 && trayItem2) {
+        // 第二组：第3列是车型名称，第4列是搬出统计，第5列是ED线数量
+        QTableWidgetItem *nameItem2 = ed2Table->item(row, 3);
+        QTableWidgetItem *trayItem2 = ed2Table->item(row, 4);
+        QTableWidgetItem *edLineItem2 = ed2Table->item(row, 5);
+        if (nameItem2 && trayItem2 && edLineItem2) {
             QString modelName = nameItem2->text().trimmed();
             if (!modelName.isEmpty()) {
                 QJsonObject statObj;
                 statObj["modelName"] = modelName;
-                statObj["trayCount"] = trayItem2->text().toInt();
+                statObj["trayCount"] = edLineItem2->text().toInt();  // 改为上报ED线数量
+                statObj["edLineCount"] = edLineItem2->text().toInt();
                 ed2StatisticsArray.append(statObj);
             }
         }
         
-        // 第三组：第4列是车型名称，第5列是托数
-        QTableWidgetItem *nameItem3 = ed2Table->item(row, 4);
-        QTableWidgetItem *trayItem3 = ed2Table->item(row, 5);
-        if (nameItem3 && trayItem3) {
+        // 第三组：第6列是车型名称，第7列是搬出统计，第8列是ED线数量
+        QTableWidgetItem *nameItem3 = ed2Table->item(row, 6);
+        QTableWidgetItem *trayItem3 = ed2Table->item(row, 7);
+        QTableWidgetItem *edLineItem3 = ed2Table->item(row, 8);
+        if (nameItem3 && trayItem3 && edLineItem3) {
             QString modelName = nameItem3->text().trimmed();
             if (!modelName.isEmpty()) {
                 QJsonObject statObj;
                 statObj["modelName"] = modelName;
-                statObj["trayCount"] = trayItem3->text().toInt();
+                statObj["trayCount"] = edLineItem3->text().toInt();  // 改为上报ED线数量
+                statObj["edLineCount"] = edLineItem3->text().toInt();
                 ed2StatisticsArray.append(statObj);
             }
         }
@@ -8085,41 +8210,47 @@ void MainWindow::sendStatisticsToServer()
     QJsonArray ed3StatisticsArray;
     QTableWidget *ed3Table = ui->tableWidget_2;
     for (int row = 0; row < ed3Table->rowCount(); row++) {
-        // 第一组：第0列是车型名称，第1列是托数
+        // 第一组：第0列是车型名称，第1列是搬出统计，第2列是ED线数量
         QTableWidgetItem *nameItem1 = ed3Table->item(row, 0);
         QTableWidgetItem *trayItem1 = ed3Table->item(row, 1);
-        if (nameItem1 && trayItem1) {
+        QTableWidgetItem *edLineItem1 = ed3Table->item(row, 2);
+        if (nameItem1 && trayItem1 && edLineItem1) {
             QString modelName = nameItem1->text().trimmed();
             if (!modelName.isEmpty()) {
                 QJsonObject statObj;
                 statObj["modelName"] = modelName;
-                statObj["trayCount"] = trayItem1->text().toInt();
+                statObj["trayCount"] = edLineItem1->text().toInt();  // 改为上报ED线数量
+                statObj["edLineCount"] = edLineItem1->text().toInt();
                 ed3StatisticsArray.append(statObj);
             }
         }
         
-        // 第二组：第2列是车型名称，第3列是托数
-        QTableWidgetItem *nameItem2 = ed3Table->item(row, 2);
-        QTableWidgetItem *trayItem2 = ed3Table->item(row, 3);
-        if (nameItem2 && trayItem2) {
+        // 第二组：第3列是车型名称，第4列是搬出统计，第5列是ED线数量
+        QTableWidgetItem *nameItem2 = ed3Table->item(row, 3);
+        QTableWidgetItem *trayItem2 = ed3Table->item(row, 4);
+        QTableWidgetItem *edLineItem2 = ed3Table->item(row, 5);
+        if (nameItem2 && trayItem2 && edLineItem2) {
             QString modelName = nameItem2->text().trimmed();
             if (!modelName.isEmpty()) {
                 QJsonObject statObj;
                 statObj["modelName"] = modelName;
-                statObj["trayCount"] = trayItem2->text().toInt();
+                statObj["trayCount"] = edLineItem2->text().toInt();  // 改为上报ED线数量
+                statObj["edLineCount"] = edLineItem2->text().toInt();
                 ed3StatisticsArray.append(statObj);
             }
         }
         
-        // 第三组：第4列是车型名称，第5列是托数
-        QTableWidgetItem *nameItem3 = ed3Table->item(row, 4);
-        QTableWidgetItem *trayItem3 = ed3Table->item(row, 5);
-        if (nameItem3 && trayItem3) {
+        // 第三组：第6列是车型名称，第7列是搬出统计，第8列是ED线数量
+        QTableWidgetItem *nameItem3 = ed3Table->item(row, 6);
+        QTableWidgetItem *trayItem3 = ed3Table->item(row, 7);
+        QTableWidgetItem *edLineItem3 = ed3Table->item(row, 8);
+        if (nameItem3 && trayItem3 && edLineItem3) {
             QString modelName = nameItem3->text().trimmed();
             if (!modelName.isEmpty()) {
                 QJsonObject statObj;
                 statObj["modelName"] = modelName;
-                statObj["trayCount"] = trayItem3->text().toInt();
+                statObj["trayCount"] = edLineItem3->text().toInt();  // 改为上报ED线数量
+                statObj["edLineCount"] = edLineItem3->text().toInt();
                 ed3StatisticsArray.append(statObj);
             }
         }
@@ -8132,7 +8263,6 @@ void MainWindow::sendStatisticsToServer()
     QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
     
     m_serverTcpWorkerThread->sendString(jsonData);
-    qCInfo(logData) << "ED统计信息已发送到服务端";
 }
 
 void MainWindow::sendWarehouseInfoToServer()
@@ -8141,8 +8271,6 @@ void MainWindow::sendWarehouseInfoToServer()
         qCDebug(logData) << "服务端未连接，跳过发送库区管理信息";
         return;
     }
-    
-    qCInfo(logData) << "开始发送库区管理信息";
     
     // 从数据库加载库区数据
     QList<WarehouseArea> warehouses = m_database->loadWarehouseAreas();
@@ -8179,7 +8307,6 @@ void MainWindow::sendWarehouseInfoToServer()
     QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
     
     m_serverTcpWorkerThread->sendString(jsonData);
-    qCInfo(logData) << QString("库区管理信息已发送到服务端，共%1条记录").arg(warehouses.size());
 }
 
 void MainWindow::sendAssemblyPickupToServer()
@@ -8188,8 +8315,6 @@ void MainWindow::sendAssemblyPickupToServer()
         qCDebug(logData) << "服务端未连接，跳过发送总装引取信息";
         return;
     }
-    
-    qCInfo(logData) << "开始发送总装引取信息";
     
     // 确保总装引取表格已更新
     updateAssemblyPickupTable();
@@ -8251,7 +8376,6 @@ void MainWindow::sendAssemblyPickupToServer()
     QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
     
     m_serverTcpWorkerThread->sendString(jsonData);
-    qCInfo(logData) << QString("总装引取信息已发送到服务端，共%1条记录，班次：%2").arg(pickupDataArray.size()).arg(shift);
 }
 
 // ==================== AGT指令TCP服务端相关方法 ====================

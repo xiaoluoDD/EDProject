@@ -42,8 +42,23 @@ bool TcpClient::connectToServer(const QString &ipAddress, quint16 port)
     m_serverAddress = ipAddress;
     m_serverPort = port;
     
+    // 确保在工作线程中创建QHostAddress，避免线程问题
+    // 先解析IP地址，确保在工作线程中完成
+    QHostAddress hostAddress;
+    if (!hostAddress.setAddress(ipAddress)) {
+        // 如果不是IP地址，可能是主机名，需要DNS解析
+        // 这种情况下connectToHost会自动处理DNS解析
+        hostAddress = QHostAddress();
+    }
+    
     // 连接到服务器
-    m_socket->connectToHost(QHostAddress(ipAddress), port);
+    if (hostAddress.isNull()) {
+        // 使用主机名连接（会自动DNS解析）
+        m_socket->connectToHost(ipAddress, port);
+    } else {
+        // 使用IP地址连接
+        m_socket->connectToHost(hostAddress, port);
+    }
     
     // 等待连接结果（最多5秒）
     if (m_socket->waitForConnected(5000)) {
