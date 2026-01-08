@@ -1264,9 +1264,8 @@ void MainWindow::onED3DataExited(const QString &modelType, const QString &quanti
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
-        // 异常取出：需要减去ED线列，但不增加实托盘列（因为异常的取出相当于是拿走了）
-        qCInfo(logData) << QString("ED3线异常取出 - 车型:%1，减去ED线列").arg(modelType);
-        updateWarehouseEdLine(modelType, -1);
+        // 异常取出：不对ED线数量有影响（异常状态不计入ED线）
+        qCInfo(logData) << QString("ED3线异常取出 - 车型:%1，不对ED线数量有影响").arg(modelType);
         
         // 检查是否有addEmptyTray标志
         // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
@@ -1323,11 +1322,10 @@ void MainWindow::onED3DataExitedWithStatus(const QString &modelType, const QStri
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
-        // 异常取出：需要减去ED线列，但不增加实托盘列（因为异常的取出相当于是拿走了）
+        // 异常取出：不对ED线数量有影响（异常状态不计入ED线）
         // 出口车型不匹配：不更新库区
         if (status == "异常") {
-            qCInfo(logData) << QString("ED3线异常取出 - 车型:%1，减去ED线列").arg(modelType);
-            updateWarehouseEdLine(modelType, -1);
+            qCInfo(logData) << QString("ED3线异常取出 - 车型:%1，不对ED线数量有影响").arg(modelType);
             
             // 检查是否有addEmptyTray标志
             // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
@@ -1398,9 +1396,8 @@ void MainWindow::onED2DataExited(const QString &modelType, const QString &quanti
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
-        // 异常取出：需要减去ED线列，但不增加实托盘列（因为异常的取出相当于是拿走了）
-        qCInfo(logData) << QString("ED2线异常取出 - 车型:%1，减去ED线列").arg(modelType);
-        updateWarehouseEdLine(modelType, -1);
+        // 异常取出：不对ED线数量有影响（异常状态不计入ED线）
+        qCInfo(logData) << QString("ED2线异常取出 - 车型:%1，不对ED线数量有影响").arg(modelType);
         
         // 检查是否有addEmptyTray标志
         // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
@@ -1466,9 +1463,8 @@ void MainWindow::onED2DataExitedWithStatus(const QString &modelType, const QStri
         // 每次取出操作固定为1个托盘
         updateWarehouseOnExit(modelType, 1);
     } else {
-        // 异常取出：需要减去ED线列，但不增加实托盘列（因为异常的取出相当于是拿走了）
-        qCInfo(logData) << QString("ED2线异常取出 - 车型:%1，减去ED线列").arg(modelType);
-        updateWarehouseEdLine(modelType, -1);
+        // 异常取出：不对ED线数量有影响（异常状态不计入ED线）
+        qCInfo(logData) << QString("ED2线异常取出 - 车型:%1，不对ED线数量有影响").arg(modelType);
         
         // 检查是否有addEmptyTray标志
         // 从保存的映射中获取addEmptyTray标志（在removeDataAtExitWithModelMatch中保存）
@@ -2529,13 +2525,17 @@ void MainWindow::updateED2StatisticsTable()
         modelEdLineCount[model.name] = 0;
     }
     
-    // 从可视化界面获取ED2位置数据，统计每个车型的托数（每个槽位算1托，不乘quantity）
+    // 从可视化界面获取ED2位置数据，统计每个车型的ED线数量（只统计状态为"正常"的位置）
     QList<PositionData> ed2Positions = ui->ed2LineWidget->getPositionData();
     for (const PositionData &pos : ed2Positions) {
         if (!pos.isEmpty && !pos.modelType.isEmpty()) {
-            QString modelName = pos.modelType;
-            if (modelEdLineCount.contains(modelName)) {
-                modelEdLineCount[modelName] += 1;  // 每个槽位算1托，不乘车型绑定的数量
+            // 只统计状态为"正常"的位置（异常状态不计入ED线）
+            QString status = pos.status.isEmpty() ? "正常" : pos.status;
+            if (status == "正常") {
+                QString modelName = pos.modelType;
+                if (modelEdLineCount.contains(modelName)) {
+                    modelEdLineCount[modelName] += 1;  // 每个槽位算1托，不乘车型绑定的数量
+                }
             }
         }
     }
@@ -2683,13 +2683,17 @@ void MainWindow::updateED3StatisticsTable()
         modelEdLineCount[model.name] = 0;
     }
     
-    // 从可视化界面获取ED3位置数据，统计每个车型的托数（每个槽位算1托，不乘quantity）
+    // 从可视化界面获取ED3位置数据，统计每个车型的ED线数量（只统计状态为"正常"的位置）
     QList<PositionData> ed3Positions = ui->ed3LineWidget->getPositionData();
     for (const PositionData &pos : ed3Positions) {
         if (!pos.isEmpty && !pos.modelType.isEmpty()) {
-            QString modelName = pos.modelType;
-            if (modelEdLineCount.contains(modelName)) {
-                modelEdLineCount[modelName] += 1;  // 每个槽位算1托，不乘车型绑定的数量
+            // 只统计状态为"正常"的位置（异常状态不计入ED线）
+            QString status = pos.status.isEmpty() ? "正常" : pos.status;
+            if (status == "正常") {
+                QString modelName = pos.modelType;
+                if (modelEdLineCount.contains(modelName)) {
+                    modelEdLineCount[modelName] += 1;  // 每个槽位算1托，不乘车型绑定的数量
+                }
             }
         }
     }
@@ -4672,17 +4676,41 @@ void MainWindow::onED3PositionDoubleClicked(int position)
             return;
         }
         
-        // 更新库区管理：如果原来有车型，减少旧车型的ED线数量；增加新车型的ED线数量
+        // 更新库区管理：根据状态变化更新ED线数量
+        QString oldStatus = isNewPosition ? "" : (currentData.status.isEmpty() ? "正常" : currentData.status);
+        
         if (!isNewPosition) {
             QString oldModelName = currentData.modelType;
+            // 如果车型改变了，需要更新旧车型的ED线
             if (!oldModelName.isEmpty() && oldModelName != newModelName) {
-                // 旧车型和新车型不同，需要更新库区
-                updateWarehouseEdLine(oldModelName, -1);  // 减少旧车型的ED线
+                // 如果旧状态是"正常"，减少旧车型的ED线
+                if (oldStatus == "正常") {
+                    updateWarehouseEdLine(oldModelName, -1);  // 减少旧车型的ED线
+                }
+                // 如果旧状态是"异常"，不需要减少ED线（异常状态不计入ED线）
             }
         }
-        // 增加新车型的ED线数量（如果是从空位置添加，或者车型改变了）
-        if (isNewPosition || currentData.modelType != newModelName) {
-            updateWarehouseEdLine(newModelName, 1);  // 增加新车型的ED线
+        
+        // 更新新车型的ED线数量
+        if (newStatus == "正常") {
+            // 新状态是"正常"时，需要增加ED线
+            if (isNewPosition) {
+                // 从空位置添加，增加ED线
+                updateWarehouseEdLine(newModelName, 1);
+            } else if (currentData.modelType != newModelName) {
+                // 车型改变了，增加新车型的ED线
+                updateWarehouseEdLine(newModelName, 1);
+            } else if (oldStatus == "异常") {
+                // 车型没变，但从异常改为正常，需要增加ED线
+                updateWarehouseEdLine(newModelName, 1);
+            }
+        } else if (newStatus == "异常") {
+            // 新状态是"异常"时，不需要增加ED线
+            // 但如果原来状态是"正常"，需要减少ED线
+            if (!isNewPosition && oldStatus == "正常" && currentData.modelType == newModelName) {
+                // 车型没变，但从正常改为异常，需要减少ED线
+                updateWarehouseEdLine(newModelName, -1);
+            }
         }
         
         // 更新可视化界面（包含addEmptyTray标志）
