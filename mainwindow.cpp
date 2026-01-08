@@ -1496,7 +1496,8 @@ void MainWindow::onED2DataExitedWithStatus(const QString &modelType, const QStri
 
 void MainWindow::addTableRow(const DataModel::TrayRecord &record)
 {
-    int row = ui->tableWidget_data->rowCount();
+    // 插入到表格最前面（第一行）
+    int row = 0;
     ui->tableWidget_data->insertRow(row);
     
     // 记录时间
@@ -1622,7 +1623,8 @@ void MainWindow::addTableRow(const DataModel::TrayRecord &record)
 
 void MainWindow::addED3TableRow(const DataModel::TrayRecord &record)
 {
-    int row = ui->tableWidget_ed3_data->rowCount();
+    // 插入到表格最前面（第一行）
+    int row = 0;
     ui->tableWidget_ed3_data->insertRow(row);
     
     // 记录时间
@@ -6810,7 +6812,8 @@ void MainWindow::addAgtSlotRecordToTable(const AgtSlotRecord &record)
         return;
     }
     
-    int row = targetTable->rowCount();
+    // 插入到表格最前面（第一行）
+    int row = 0;
     targetTable->insertRow(row);
     
     // 滑槽号
@@ -6919,7 +6922,8 @@ void MainWindow::addAssemblyRecordToTable(const AssemblyRecord &record)
         return;
     }
     
-    int row = ui->tableWidget_assembly->rowCount();
+    // 插入到表格最前面（第一行）
+    int row = 0;
     ui->tableWidget_assembly->insertRow(row);
     
     // 车型代码
