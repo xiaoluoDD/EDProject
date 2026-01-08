@@ -212,14 +212,25 @@ bool ED2LineWidget::removeDataAtExitWithModelMatch(const QString &modelName)
     qCInfo(logED2) << QString("开始查找匹配车型 - 目标车型:%1").arg(modelName);
     
     // 从出口位置（位置0）开始，依次往回查找（向位置43方向）
-    // 跳过异常状态，找到第一个正常状态的车型位置（无论是否匹配）
     int firstNormalPosition = -1;
+    int firstAbnormalWithEmptyTrayPosition = -1;  // 第一个选中空托盘+1的异常位置
+    
     for (int i = 0; i < 44; ++i) {
         if (!m_positionData[i].isEmpty) {
-            // 检查状态：如果是异常，跳过继续查找
+            // 检查状态：如果是异常
             if (m_positionData[i].status == "异常") {
-                qCInfo(logED2) << QString("位置%1的车型%2状态为异常，跳过").arg(i).arg(m_positionData[i].modelType);
-                continue;
+                // 检查是否选中了空托盘+1
+                if (m_positionData[i].addEmptyTray) {
+                    // 如果选中了空托盘+1，停止查找，记录这个位置
+                    firstAbnormalWithEmptyTrayPosition = i;
+                    qCInfo(logED2) << QString("位置%1的车型%2状态为异常且选中空托盘+1，停止查找，准备匹配")
+                                   .arg(i).arg(m_positionData[i].modelType);
+                    break;
+                } else {
+                    // 如果没选中空托盘+1，跳过继续查找
+                    qCInfo(logED2) << QString("位置%1的车型%2状态为异常但未选中空托盘+1，跳过").arg(i).arg(m_positionData[i].modelType);
+                    continue;
+                }
             }
             
             // 找到第一个正常状态的车型位置（无论是否匹配）
@@ -230,6 +241,62 @@ bool ED2LineWidget::removeDataAtExitWithModelMatch(const QString &modelName)
         }
     }
     
+    // 如果找到了选中空托盘+1的异常位置，优先处理
+    if (firstAbnormalWithEmptyTrayPosition != -1) {
+        // 检查该异常车型是否匹配
+        bool isMatched = (m_positionData[firstAbnormalWithEmptyTrayPosition].modelType == modelName);
+        
+        if (!isMatched) {
+            // 不匹配，返回false，让MainWindow记录"出口车型不匹配"
+            qCWarning(logED2) << QString("选中空托盘+1的异常车型不匹配 - 位置:%1, 实际车型:%2, 目标车型:%3")
+                              .arg(firstAbnormalWithEmptyTrayPosition)
+                              .arg(m_positionData[firstAbnormalWithEmptyTrayPosition].modelType)
+                              .arg(modelName);
+            return false;
+        }
+        
+        // 匹配成功，出掉当前异常车型和前面的所有异常车型
+        // 先出掉匹配位置之前的所有异常车型（从位置0到firstAbnormalWithEmptyTrayPosition-1）
+        for (int i = 0; i < firstAbnormalWithEmptyTrayPosition; ++i) {
+            if (!m_positionData[i].isEmpty && m_positionData[i].status == "异常") {
+                QString modelType = m_positionData[i].modelType;
+                QString quantity = QString::number(m_positionData[i].quantity);
+                
+                qCInfo(logED2) << QString("先出掉异常车型 - 位置:%1, 车型:%2, 数量:%3")
+                               .arg(i).arg(modelType).arg(quantity);
+                
+                // 清空当前位置的数据（不向前移动）
+                m_positionData[i] = PositionData();
+                m_positionLabels[i]->setText("");
+                m_positionLabels[i]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
+                
+                // 发出数据退出信号（异常车型，传递"异常"状态）
+                emit dataExitedWithStatus(modelType, quantity, "异常");
+            }
+        }
+        
+        // 然后出掉匹配的异常车型（选中空托盘+1的）
+        QString modelType = m_positionData[firstAbnormalWithEmptyTrayPosition].modelType;
+        QString quantity = QString::number(m_positionData[firstAbnormalWithEmptyTrayPosition].quantity);
+        
+        qCInfo(logED2) << QString("出掉匹配的异常车型（选中空托盘+1） - 位置:%1, 车型:%2, 数量:%3")
+                       .arg(firstAbnormalWithEmptyTrayPosition).arg(modelType).arg(quantity);
+        
+        // 清空匹配位置的数据（不向前移动）
+        m_positionData[firstAbnormalWithEmptyTrayPosition] = PositionData();
+        m_positionLabels[firstAbnormalWithEmptyTrayPosition]->setText("");
+        m_positionLabels[firstAbnormalWithEmptyTrayPosition]->setStyleSheet("QLabel { background-color: #e0e0e0; border: 2px solid #999; border-radius: 5px; font-weight: bold; font-size: 8px; }");
+        
+        qCInfo(logED2) << QString("位置%1的数据已移除，不向前移动").arg(firstAbnormalWithEmptyTrayPosition);
+        
+        // 发出数据退出信号（匹配的异常车型，传递"异常"状态）
+        // 注意：MainWindow需要根据addEmptyTray标志来更新库区的空托盘+1
+        emit dataExitedWithStatus(modelType, quantity, "异常");
+        
+        return true;
+    }
+    
+    // 如果没有找到选中空托盘+1的异常位置，继续原来的逻辑（查找正常车型）
     // 如果没有找到正常状态的车型
     if (firstNormalPosition == -1) {
         qCWarning(logED2) << QString("未找到正常状态的车型 - 目标车型:%1").arg(modelName);
@@ -306,6 +373,8 @@ QList<::PositionData> ED2LineWidget::getPositionData() const
         posData.isEmpty = m_positionData[i].isEmpty;
         // 使用实际的状态，如果为空则默认为"正常"
         posData.status = m_positionData[i].status.isEmpty() ? "正常" : m_positionData[i].status;
+        // 包含addEmptyTray标志
+        posData.addEmptyTray = m_positionData[i].addEmptyTray;
         data.append(posData);
     }
     return data;
@@ -322,21 +391,26 @@ void ED2LineWidget::setPositionData(const QList<::PositionData> &data)
             QString status = posData.status.isEmpty() ? "正常" : posData.status;
             // 使用包含status的构造函数
             m_positionData[posData.position] = PositionData(posData.modelType, posData.quantity, posData.color, status);
+            // 设置addEmptyTray标志（只有状态为异常时才能设置为true）
+            m_positionData[posData.position].addEmptyTray = (status == "异常") ? posData.addEmptyTray : false;
             updateLabelDisplay(m_positionLabels[posData.position], posData.modelType, posData.quantity, posData.color, status);
         }
     }
 }
 
 // 更新指定位置的数据
-void ED2LineWidget::updatePositionData(int position, const QString &modelType, int quantity, const QString &color, const QString &status)
+void ED2LineWidget::updatePositionData(int position, const QString &modelType, int quantity, const QString &color, const QString &status, bool addEmptyTray)
 {
     if (position >= 0 && position < 44) {
         QString actualStatus = status.isEmpty() ? "正常" : status;
         // 使用包含status的构造函数
         m_positionData[position] = PositionData(modelType, quantity, color, actualStatus);
         m_positionData[position].isEmpty = false;
+        // 设置addEmptyTray标志（只有状态为异常时才能设置为true）
+        m_positionData[position].addEmptyTray = (actualStatus == "异常") ? addEmptyTray : false;
         updateLabelDisplay(m_positionLabels[position], modelType, quantity, color, actualStatus);
-        qCInfo(logED2) << QString("位置%1数据已更新 - 车型:%2, 数量:%3, 状态:%4").arg(position).arg(modelType).arg(quantity).arg(actualStatus);
+        qCInfo(logED2) << QString("位置%1数据已更新 - 车型:%2, 数量:%3, 状态:%4, 空托盘+1:%5")
+                       .arg(position).arg(modelType).arg(quantity).arg(actualStatus).arg(addEmptyTray ? "是" : "否");
     }
 }
 

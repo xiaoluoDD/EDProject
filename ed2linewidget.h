@@ -38,7 +38,7 @@ public:
     void updateLineLabels(const QString &lineName = "ED生产线");
     
     // 更新指定位置的数据
-    void updatePositionData(int position, const QString &modelType, int quantity, const QString &color, const QString &status = "正常");
+    void updatePositionData(int position, const QString &modelType, int quantity, const QString &color, const QString &status = "正常", bool addEmptyTray = false);
     
     // 清空指定位置的数据
     void clearPositionData(int position);
