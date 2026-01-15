@@ -335,6 +335,7 @@ private:
     void sendStatisticsToServer();        // 发送统计信息
     void sendWarehouseInfoToServer();      // 发送库区管理信息
     void sendAssemblyPickupToServer();     // 发送总装引取信息
+    void sendModelStatisticsToServer();  // 发送车型统计信息（所有车型一次性发送）
     void startPeriodicReport();            // 启动定时上报
     void stopPeriodicReport();             // 停止定时上报
     

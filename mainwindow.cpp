@@ -8227,7 +8227,7 @@ void MainWindow::startPeriodicReport()
     
     m_reportStep = 0;  // 重置步骤
     m_reportTimer->start();
-    qCInfo(logData) << "定时上报已启动，每1秒发送一个部分，4秒完成一轮";
+    qCInfo(logData) << "定时上报已启动，每1秒发送一个部分，5秒完成一轮";
 }
 
 void MainWindow::stopPeriodicReport()
@@ -8245,18 +8245,24 @@ void MainWindow::onReportTimerTimeout()
             sendSlotInfoToServer();
             break;
         case 1:
-            sendStatisticsToServer();
-            break;
-        case 2:
             sendWarehouseInfoToServer();
             break;
+        case 2:
+            // 第3秒：等待，给时间组织数据
+            qCDebug(logData) << "组织车型统计数据中...";
+            break;
         case 3:
-            sendAssemblyPickupToServer();
+            // 第4秒：等待，给时间组织数据
+            qCDebug(logData) << "组织车型统计数据中...";
+            break;
+        case 4:
+            // 第5秒：发送完整的车型统计信息
+            sendModelStatisticsToServer();
             break;
     }
     
-    // 循环步骤：0 -> 1 -> 2 -> 3 -> 0
-    m_reportStep = (m_reportStep + 1) % 4;
+    // 循环步骤：0 -> 1 -> 2 -> 3 -> 4 -> 0
+    m_reportStep = (m_reportStep + 1) % 5;
 }
 
 void MainWindow::sendSlotInfoToServer()
@@ -8475,6 +8481,23 @@ void MainWindow::sendWarehouseInfoToServer()
         warehouseObj["totalCount"] = warehouse.edLineCount + warehouse.fullTrayCount;  // 合计 = ED线 + 实托盘
         warehouseObj["emptyTrayCount"] = warehouse.emptyTrayCount;
         warehouseObj["backupStockPerUnit"] = warehouse.backupStockPerUnit;
+        
+        // 计算合计列的状态
+        // 0: 正常, 1: 超出最大在库, 2: 少于最小在库或警戒在库
+        int totalCount = warehouse.edLineCount + warehouse.fullTrayCount;
+        int status = 0;  // 默认为正常
+        
+        // 优先级：超过最大在库 > 少于最小在库或少于警戒在库 > 正常范围
+        if (warehouse.maxStockPerUnit > 0 && totalCount > warehouse.maxStockPerUnit) {
+            // 超出最大在库
+            status = 1;
+        } else if ((warehouse.minStockPerUnit > 0 && totalCount < warehouse.minStockPerUnit) ||
+                   (warehouse.alertStockPerUnit > 0 && totalCount < warehouse.alertStockPerUnit)) {
+            // 少于最小在库或警戒在库
+            status = 2;
+        }
+        
+        warehouseObj["status"] = status;
         warehousesArray.append(warehouseObj);
     }
     
@@ -8554,6 +8577,227 @@ void MainWindow::sendAssemblyPickupToServer()
     QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
     
     m_serverTcpWorkerThread->sendString(jsonData);
+}
+
+void MainWindow::sendModelStatisticsToServer()
+{
+    if (!m_serverTcpConnected) {
+        qCDebug(logData) << "服务端未连接，跳过发送车型统计信息";
+        return;
+    }
+    
+    // 获取当前班次时间范围
+    QDateTime startTime, endTime;
+    getCurrentShiftTimeRange(startTime, endTime);
+    
+    // 获取所有车型
+    QList<ModelManager::ModelInfo> allModels = m_modelManager->getAllModels();
+    if (allModels.isEmpty()) {
+        qCDebug(logData) << "没有车型数据，跳过发送车型统计信息";
+        return;
+    }
+    
+    // 加载当前班次的数据
+    QList<AgtSlotRecord> agtRecords = m_database->loadAgtSlotRecordsByTimeRange(startTime, endTime);
+    QList<TrayRecord> ed2Records = m_database->loadTrayRecordsByTimeRange(startTime, endTime, "ED2");
+    QList<TrayRecord> ed3Records = m_database->loadTrayRecordsByTimeRange(startTime, endTime, "ED3");
+    QList<WarehouseArea> warehouses = m_database->loadWarehouseAreas();
+    
+    // 确保总装引取表格已更新
+    updateAssemblyPickupTable();
+    
+    // 统计AGT滑槽数据（按车型代码）
+    QMap<QString, int> agtFullOutCount;  // 车型代码 -> 实托盘搬出次数
+    QMap<QString, int> agtEmptyInCount;  // 车型代码 -> 空托盘搬入次数
+    for (const AgtSlotRecord &record : agtRecords) {
+        if (record.status == "实托盘搬出") {
+            agtFullOutCount[record.modelCode]++;
+        } else if (record.status == "空托盘搬入") {
+            agtEmptyInCount[record.modelCode]++;
+        }
+    }
+    
+    // 统计ED2数据（按车型名称）
+    QMap<QString, int> ed2EntryCount;  // 车型名称 -> 进入次数
+    QMap<QString, int> ed2ExitCount;   // 车型名称 -> 取出次数
+    for (const TrayRecord &record : ed2Records) {
+        if (record.operation.contains("进入")) {
+            ed2EntryCount[record.modelType]++;
+        } else if (record.operation.contains("取出")) {
+            ed2ExitCount[record.modelType]++;
+        }
+    }
+    
+    // 统计ED3数据（按车型名称）
+    QMap<QString, int> ed3EntryCount;  // 车型名称 -> 进入次数
+    QMap<QString, int> ed3ExitCount;   // 车型名称 -> 取出次数
+    for (const TrayRecord &record : ed3Records) {
+        if (record.operation.contains("进入")) {
+            ed3EntryCount[record.modelType]++;
+        } else if (record.operation.contains("取出")) {
+            ed3ExitCount[record.modelType]++;
+        }
+    }
+    
+    // 确保统计表格已更新
+    updateED2StatisticsTable();
+    updateED3StatisticsTable();
+    
+    // 从统计表格读取ED2和ED3的ED线数量
+    QMap<QString, int> ed2LineCount;  // 车型名称 -> ED2线数量
+    QMap<QString, int> ed3LineCount;  // 车型名称 -> ED3线数量
+    
+    // 从ED2统计表格读取（tableWidget，每行3组，每组3列：车型名称、搬出统计、ED线数量）
+    QTableWidget *ed2Table = ui->tableWidget;
+    for (int row = 0; row < ed2Table->rowCount(); row++) {
+        // 第一组：第0列是车型名称，第2列是ED线数量
+        QTableWidgetItem *nameItem1 = ed2Table->item(row, 0);
+        QTableWidgetItem *edLineItem1 = ed2Table->item(row, 2);
+        if (nameItem1 && edLineItem1) {
+            QString modelName = nameItem1->text().trimmed();
+            if (!modelName.isEmpty()) {
+                ed2LineCount[modelName] = edLineItem1->text().toInt();
+            }
+        }
+        
+        // 第二组：第3列是车型名称，第5列是ED线数量
+        QTableWidgetItem *nameItem2 = ed2Table->item(row, 3);
+        QTableWidgetItem *edLineItem2 = ed2Table->item(row, 5);
+        if (nameItem2 && edLineItem2) {
+            QString modelName = nameItem2->text().trimmed();
+            if (!modelName.isEmpty()) {
+                ed2LineCount[modelName] = edLineItem2->text().toInt();
+            }
+        }
+        
+        // 第三组：第6列是车型名称，第8列是ED线数量
+        QTableWidgetItem *nameItem3 = ed2Table->item(row, 6);
+        QTableWidgetItem *edLineItem3 = ed2Table->item(row, 8);
+        if (nameItem3 && edLineItem3) {
+            QString modelName = nameItem3->text().trimmed();
+            if (!modelName.isEmpty()) {
+                ed2LineCount[modelName] = edLineItem3->text().toInt();
+            }
+        }
+    }
+    
+    // 从ED3统计表格读取（tableWidget_2，每行3组，每组3列：车型名称、搬出统计、ED线数量）
+    QTableWidget *ed3Table = ui->tableWidget_2;
+    for (int row = 0; row < ed3Table->rowCount(); row++) {
+        // 第一组：第0列是车型名称，第2列是ED线数量
+        QTableWidgetItem *nameItem1 = ed3Table->item(row, 0);
+        QTableWidgetItem *edLineItem1 = ed3Table->item(row, 2);
+        if (nameItem1 && edLineItem1) {
+            QString modelName = nameItem1->text().trimmed();
+            if (!modelName.isEmpty()) {
+                ed3LineCount[modelName] = edLineItem1->text().toInt();
+            }
+        }
+        
+        // 第二组：第3列是车型名称，第5列是ED线数量
+        QTableWidgetItem *nameItem2 = ed3Table->item(row, 3);
+        QTableWidgetItem *edLineItem2 = ed3Table->item(row, 5);
+        if (nameItem2 && edLineItem2) {
+            QString modelName = nameItem2->text().trimmed();
+            if (!modelName.isEmpty()) {
+                ed3LineCount[modelName] = edLineItem2->text().toInt();
+            }
+        }
+        
+        // 第三组：第6列是车型名称，第8列是ED线数量
+        QTableWidgetItem *nameItem3 = ed3Table->item(row, 6);
+        QTableWidgetItem *edLineItem3 = ed3Table->item(row, 8);
+        if (nameItem3 && edLineItem3) {
+            QString modelName = nameItem3->text().trimmed();
+            if (!modelName.isEmpty()) {
+                ed3LineCount[modelName] = edLineItem3->text().toInt();
+            }
+        }
+    }
+    
+    // 构建库区数据映射（按车型代码）
+    QMap<QString, WarehouseArea> warehouseMap;
+    for (const WarehouseArea &warehouse : warehouses) {
+        warehouseMap[warehouse.modelCode] = warehouse;
+    }
+    
+    // 构建总装交换次数映射（按车型名称）
+    QMap<QString, int> assemblyExchangeCount;
+    QTableWidget *pickupTable = ui->tableWidget_assembly_pickup;
+    for (int row = 0; row < pickupTable->rowCount(); row++) {
+        QTableWidgetItem *nameItem = pickupTable->item(row, 0);
+        QTableWidgetItem *exchangeItem = pickupTable->item(row, 2);
+        if (nameItem && exchangeItem) {
+            QString modelName = nameItem->text();
+            int exchangeCount = exchangeItem->text().toInt();
+            assemblyExchangeCount[modelName] = exchangeCount;
+        }
+    }
+    
+    // 构建JSON数据
+    QJsonObject rootObj;
+    rootObj["action"] = "show";
+    rootObj["type"] = "Model Statistics Information";
+    rootObj["timestamp"] = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
+    
+    QJsonObject dataObj;
+    QJsonArray modelsArray;
+    
+    // 处理所有车型
+    for (const ModelManager::ModelInfo &model : allModels) {
+        QString modelCode = model.code;
+        QString modelName = model.name;
+        
+        QJsonObject modelObj;
+        modelObj["modelCode"] = modelCode;
+        modelObj["modelName"] = modelName;
+        
+        // 实滑槽出次数
+        modelObj["agtFullOutCount"] = agtFullOutCount.value(modelCode, 0);
+        
+        // 空滑槽入次数
+        modelObj["agtEmptyInCount"] = agtEmptyInCount.value(modelCode, 0);
+        
+        // ED2进入次数
+        modelObj["ed2EntryCount"] = ed2EntryCount.value(modelName, 0);
+        
+        // ED2线数量
+        modelObj["ed2LineCount"] = ed2LineCount.value(modelName, 0);
+        
+        // ED2取出次数
+        modelObj["ed2ExitCount"] = ed2ExitCount.value(modelName, 0);
+        
+        // ED3进入次数
+        modelObj["ed3EntryCount"] = ed3EntryCount.value(modelName, 0);
+        
+        // ED3线数量
+        modelObj["ed3LineCount"] = ed3LineCount.value(modelName, 0);
+        
+        // ED3取出次数
+        modelObj["ed3ExitCount"] = ed3ExitCount.value(modelName, 0);
+        
+        // 库区实托盘数量
+        WarehouseArea warehouse = warehouseMap.value(modelCode);
+        modelObj["warehouseFullTrayCount"] = warehouse.fullTrayCount;
+        
+        // 库区空托盘数量
+        modelObj["warehouseEmptyTrayCount"] = warehouse.emptyTrayCount;
+        
+        // 总装交换次数
+        modelObj["assemblyExchangeCount"] = assemblyExchangeCount.value(modelName, 0);
+        
+        modelsArray.append(modelObj);
+    }
+    
+    dataObj["models"] = modelsArray;
+    rootObj["data"] = dataObj;
+    
+    QJsonDocument jsonDoc(rootObj);
+    QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
+    
+    m_serverTcpWorkerThread->sendString(jsonData);
+    
+    qCInfo(logData) << QString("车型统计信息已发送（共%1个车型）").arg(allModels.size());
 }
 
 // ==================== AGT指令TCP服务端相关方法 ====================
