@@ -255,8 +255,8 @@ void MainWindow::setupConnections()
             return;
         }
         
-        // 可编辑的列：0=车型代码, 1=车型名称, 2=最大在库/台, 3=标准在库/台, 4=最小在库/台, 5=警戒在库/台, 7=ED线, 8=实托盘, 10=空托盘, 11=备用在库/台
-        // 注意：数量列（列6）和合计列（列9）不可编辑
+        // 可编辑的列：0=车型代码, 1=车型名称, 2=最大在库/托, 3=标准在库/托, 4=最小在库/托, 5=警戒在库/托, 7=ED线, 8=实托盘, 10=空托盘, 11=备用在库/台
+        // 注意：在库数量（台）列（列6）和合计列（列9）不可编辑
         if (column == 0 || column == 1 || column == 2 || column == 3 || column == 4 || column == 5 || column == 7 || column == 8 || column == 10 || column == 11) {
             QTableWidgetItem *codeItem = ui->tableWidget_warehouse->item(row, 0);
             QTableWidgetItem *nameItem = ui->tableWidget_warehouse->item(row, 1);
@@ -502,21 +502,21 @@ void MainWindow::setupTable()
     
     // 设置库区管理表头
     QStringList warehouseHeaders;
-    warehouseHeaders << "车型代码" << "车型名称" << "最大在库/台（4H）" << "标准在库/台（3.5H）" 
-                     << "最小在库/台（2.5H）" << "警戒在库/台（0.5H）" << "数量" << "ED线" << "实托盘（个）" << "合计" << "空托盘（个）" << "备用在库/台";
+    warehouseHeaders << "车型代码" << "车型名称" << "最大在库/托（4H）" << "标准在库/托（3.5H）" 
+                     << "最小在库/托（2.5H）" << "警戒在库/托（0.5H）" << "在库数量（台）" << "ED线" << "实托盘（个）" << "合计" << "空托盘（个）" << "备用在库/台";
     ui->tableWidget_warehouse->setHorizontalHeaderLabels(warehouseHeaders);
     
-    // 设置父级表头：ED线、实托盘、合计（列7、8、9）的父级表头，数量列不在其中
+    // 设置父级表头：ED线、实托盘、合计（列7、8、9）的父级表头，在库数量（台）列不在其中
     multiHeader->setParentHeader(7, 3, "实际在库/台");
     
     // 设置库区表格列宽
     ui->tableWidget_warehouse->setColumnWidth(0, 150); // 车型代码
     ui->tableWidget_warehouse->setColumnWidth(1, 200); // 车型名称
-    ui->tableWidget_warehouse->setColumnWidth(2, 150); // 最大在库/台（4H）
-    ui->tableWidget_warehouse->setColumnWidth(3, 150); // 标准在库/台（3.5H）
-    ui->tableWidget_warehouse->setColumnWidth(4, 150); // 最小在库/台（2.5H）
-    ui->tableWidget_warehouse->setColumnWidth(5, 150); // 警戒在库/台（0.5H）
-    ui->tableWidget_warehouse->setColumnWidth(6, 100); // 数量
+    ui->tableWidget_warehouse->setColumnWidth(2, 150); // 最大在库/托（4H）
+    ui->tableWidget_warehouse->setColumnWidth(3, 150); // 标准在库/托（3.5H）
+    ui->tableWidget_warehouse->setColumnWidth(4, 150); // 最小在库/托（2.5H）
+    ui->tableWidget_warehouse->setColumnWidth(5, 150); // 警戒在库/托（0.5H）
+    ui->tableWidget_warehouse->setColumnWidth(6, 120); // 在库数量（台）
     ui->tableWidget_warehouse->setColumnWidth(7, 100); // ED线
     ui->tableWidget_warehouse->setColumnWidth(8, 120); // 实托盘（个）
     ui->tableWidget_warehouse->setColumnWidth(9, 100); // 合计

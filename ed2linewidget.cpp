@@ -111,7 +111,7 @@ void ED2LineWidget::setupUI()
     m_directionLabel = new QLabel(this);
     m_directionLabel->setFixedSize(30, 170);  // 宽度缩小到30，高度 = 2*80 + 5(间距) = 165，取170
     m_directionLabel->setStyleSheet("QLabel { border: none; background: transparent; }");  // 无边框，透明背景
-    QPixmap directionPixmap(":/img/fangxiang.png");
+    QPixmap directionPixmap(":/img/jiantou.png");
     if (!directionPixmap.isNull()) {
         m_directionLabel->setPixmap(directionPixmap.scaled(30, 170, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     } else {
