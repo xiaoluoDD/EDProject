@@ -165,6 +165,7 @@ private:
     void appendToCommunicationLog(const QString &message);
     void sendRecordToServer(const DataModel::TrayRecord &record);
     void sendAgtSlotRecordToServer(const AgtSlotRecord &record, int slotNumber);  // 发送AGT滑槽记录到服务端
+    void sendAssemblyRecordToClients(const QString &modelName);  // 发送总装记录到客户端
     
     // 数据库相关方法
     void initializeDatabase();

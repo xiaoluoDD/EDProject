@@ -3412,6 +3412,48 @@ void MainWindow::sendAgtSlotRecordToServer(const AgtSlotRecord &record, int slot
                     .arg(slotNumber).arg(record.modelName).arg(record.status).arg(m_agtClients.size());
 }
 
+void MainWindow::sendAssemblyRecordToClients(const QString &modelName)
+{
+    // 检查是否有客户端连接
+    if (m_agtClients.isEmpty()) {
+        qCDebug(logData) << "没有客户端连接，跳过发送总装记录";
+        return;
+    }
+    
+    // 先更新总装引取表格，确保数据是最新的
+    updateAssemblyPickupTable();
+    
+    // 从总装引取表格获取对应车型的空实交换次数
+    int exchangeCount = 0;
+    QTableWidget *pickupTable = ui->tableWidget_assembly_pickup;
+    for (int row = 0; row < pickupTable->rowCount(); row++) {
+        QTableWidgetItem *nameItem = pickupTable->item(row, 0);  // 第0列是车型名称
+        if (nameItem && nameItem->text() == modelName) {
+            QTableWidgetItem *exchangeItem = pickupTable->item(row, 2);  // 第2列是空实交换次数
+            if (exchangeItem) {
+                exchangeCount = exchangeItem->text().toInt();
+            }
+            break;
+        }
+    }
+    
+    // 使用QJsonObject构造JSON格式的数据
+    QJsonObject jsonObj;
+    jsonObj["instructionType"] = "总装指令";
+    jsonObj["modelName"] = modelName;
+    jsonObj["exchangeCount"] = exchangeCount;
+    jsonObj["timestamp"] = QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm:ss");
+    
+    // 将JSON对象转换为字符串
+    QJsonDocument jsonDoc(jsonObj);
+    QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
+    
+    // 通过TCP服务端向所有连接的客户端发送数据
+    sendAgtDataToClients(jsonData.toUtf8());
+    qCInfo(logData) << QString("总装记录已发送到客户端 - 车型:%1, 空实交换次数:%2, 客户端数:%3")
+                    .arg(modelName).arg(exchangeCount).arg(m_agtClients.size());
+}
+
 void MainWindow::onTcpDataParsed(unsigned char status1, unsigned int value1, unsigned int value2,
                                 unsigned char status2, unsigned int value3, unsigned int value4, const QString &timestamp)
 {
@@ -7940,6 +7982,9 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 
                 // 更新库区数据：总装时，实托盘-1，空托盘+1，数量减去车型绑定的数量
                 updateWarehouseOnAssembly(modelName);
+                
+                // 发送总装记录到客户端
+                sendAssemblyRecordToClients(modelName);
             } else {
                 qCWarning(logData) << "总装1状态位为1，但车型代码为0，跳过处理";
             }
@@ -7973,6 +8018,9 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 
                 // 更新库区数据：总装时，实托盘-1，空托盘+1，数量减去车型绑定的数量
                 updateWarehouseOnAssembly(modelName);
+                
+                // 发送总装记录到客户端
+                sendAssemblyRecordToClients(modelName);
             } else {
                 qCWarning(logData) << "总装2状态位为1，但车型代码为0，跳过处理";
             }
@@ -8006,6 +8054,9 @@ void MainWindow::onNewProtocolDataParsed(const QByteArray &agtSlots, const QList
                 
                 // 更新库区数据：总装时，实托盘-1，空托盘+1，数量减去车型绑定的数量
                 updateWarehouseOnAssembly(modelName);
+                
+                // 发送总装记录到客户端
+                sendAssemblyRecordToClients(modelName);
             } else {
                 qCWarning(logData) << "总装3状态位为1，但车型代码为0，跳过处理";
             }
