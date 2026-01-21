@@ -6930,6 +6930,9 @@ void MainWindow::loadAssemblyRecordsFromDatabase()
     QDateTime startTime, endTime;
     getCurrentShiftTimeRange(startTime, endTime);
     
+    // 清空表格
+    ui->tableWidget_assembly->setRowCount(0);
+    
     // 只加载当前班次的记录
     QList<AssemblyRecord> records = m_database->loadAssemblyRecordsByTimeRange(startTime, endTime);
     
