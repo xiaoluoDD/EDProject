@@ -1936,7 +1936,7 @@ void MainWindow::onAddModel()
     }
     
     // 统一使用浅绿色背景，黑色字体
-    QString defaultColor = "#90EE90";  // 浅绿色
+    QString defaultColor = "#D0FFD0";  // 浅绿色
     if (m_modelManager->addModel(code, name, quantity, defaultColor)) {
         ui->lineEdit_model_code->clear();
         ui->lineEdit_model_name->clear();

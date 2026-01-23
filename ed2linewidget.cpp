@@ -39,7 +39,7 @@ void ED2LineWidget::setupUI()
     m_exitLabel = new QLabel(this);
     m_exitLabel->setFixedSize(50, 80);
     m_exitLabel->setStyleSheet("QLabel { border: none; background: transparent; }");  // 无边框，透明背景
-    QPixmap exitPixmap(":/img/out.png");
+    QPixmap exitPixmap(":/img/biluout.png");
     if (!exitPixmap.isNull()) {
         m_exitLabel->setPixmap(exitPixmap.scaled(50, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     } else {
@@ -71,7 +71,7 @@ void ED2LineWidget::setupUI()
     m_entryLabel = new QLabel(this);
     m_entryLabel->setFixedSize(50, 80);
     m_entryLabel->setStyleSheet("QLabel { border: none; background: transparent; }");  // 无边框，透明背景
-    QPixmap entryPixmap(":/img/in.png");
+    QPixmap entryPixmap(":/img/bluein.png");
     if (!entryPixmap.isNull()) {
         m_entryLabel->setPixmap(entryPixmap.scaled(50, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     } else {
@@ -111,7 +111,7 @@ void ED2LineWidget::setupUI()
     m_directionLabel = new QLabel(this);
     m_directionLabel->setFixedSize(30, 170);  // 宽度缩小到30，高度 = 2*80 + 5(间距) = 165，取170
     m_directionLabel->setStyleSheet("QLabel { border: none; background: transparent; }");  // 无边框，透明背景
-    QPixmap directionPixmap(":/img/jiantou.png");
+    QPixmap directionPixmap(":/img/zhejiantou.png");
     if (!directionPixmap.isNull()) {
         m_directionLabel->setPixmap(directionPixmap.scaled(30, 170, Qt::KeepAspectRatio, Qt::SmoothTransformation));
     } else {
@@ -477,7 +477,7 @@ void ED2LineWidget::updateLabelDisplay(QLabel *label, const QString &modelType, 
     label->setText(displayText);
     
     // 统一使用浅绿色背景，黑色字体（异常状态除外）
-    QString bgColor = "#90EE90";  // 浅绿色
+    QString bgColor = "#D0FFD0";  // 浅绿色
     QString textColor = "#000000";  // 黑色
     
     // 如果状态为异常，使用红色背景，白色字体
@@ -550,14 +550,14 @@ void ED2LineWidget::updateLineLabels(const QString &lineName)
     // 入口和出口标签使用图片，不再显示文字
     // 如果图片未加载，尝试重新加载
     if (m_entryLabel->pixmap().isNull()) {
-        QPixmap entryPixmap(":/img/in.png");
+        QPixmap entryPixmap(":/img/bluein.png");
         if (!entryPixmap.isNull()) {
             m_entryLabel->setPixmap(entryPixmap.scaled(50, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
         }
     }
     
     if (m_exitLabel->pixmap().isNull()) {
-        QPixmap exitPixmap(":/img/out.png");
+        QPixmap exitPixmap(":/img/biluout.png");
         if (!exitPixmap.isNull()) {
             m_exitLabel->setPixmap(exitPixmap.scaled(50, 80, Qt::KeepAspectRatio, Qt::SmoothTransformation));
         }

@@ -4,5 +4,9 @@
         <file>img/out.png</file>
         <file>img/fangxiang.png</file>
         <file>img/jiantou.png</file>
+        <file>img/biluout.png</file>
+        <file>img/bluein.png</file>
+        <file>img/zhexian.png</file>
+        <file>img/zhejiantou.png</file>
     </qresource>
 </RCC>

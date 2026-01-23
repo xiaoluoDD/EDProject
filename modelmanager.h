@@ -20,8 +20,8 @@ public:
         int quantity;        // 数量
         QString color;       // 颜色（十六进制格式，如#FF0000）
         
-        ModelInfo() : quantity(0), color("#90EE90") {} // 默认颜色：浅绿色
-        ModelInfo(const QString &c, const QString &n, int q, const QString &col = "#90EE90") 
+        ModelInfo() : quantity(0), color("#D0FFD0") {} // 默认颜色：浅绿色
+        ModelInfo(const QString &c, const QString &n, int q, const QString &col = "#D0FFD0") 
             : code(c), name(n), quantity(q), color(col) {}
     };
 
