@@ -2856,8 +2856,8 @@ void MainWindow::onSaveServerConfig()
         return;
     }
     
-    // 创建服务端配置对象
-    ServerConfig config;
+    // 加载当前配置以保留自动重连设置
+    ServerConfig config = m_database->loadServerConfig();
     config.serverHost = serverHost;
     config.serverPort = serverPort;
     
@@ -4331,7 +4331,7 @@ void MainWindow::saveServerConfigToDatabase()
 {
     qCInfo(logData) << "保存服务端配置到数据库";
     
-    ServerConfig config;
+    ServerConfig config = m_database->loadServerConfig();
     config.serverHost = ui->lineEdit_server_ip_address->text().trimmed();
     config.serverPort = ui->spinBox_server_port_number->value();
     
@@ -4354,6 +4354,20 @@ void MainWindow::loadServerConfigFromDatabase()
     }
     if (config.serverPort > 0) {
         ui->spinBox_server_port_number->setValue(config.serverPort);
+    }
+    
+    // 设置服务端自动重连
+    m_serverTcpWorkerThread->setReconnectConfig(config.autoReconnect, config.reconnectInterval);
+    
+    // 自动连接服务端（如果配置有效）
+    if (!config.serverHost.isEmpty() && config.serverPort > 0) {
+        qCInfo(logData) << "检测到有效服务端配置，尝试自动连接";
+        QTimer::singleShot(1000, this, [this, config]() {
+            qCInfo(logData) << QString("自动连接服务端: %1:%2").arg(config.serverHost).arg(config.serverPort);
+            m_serverTcpWorkerThread->connectToServer(config.serverHost, config.serverPort);
+        });
+    } else {
+        qCInfo(logData) << "未找到有效服务端配置，跳过自动连接";
     }
     
     qCInfo(logData) << "服务端配置加载完成";
