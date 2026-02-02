@@ -45,6 +45,9 @@ MainWindow::MainWindow(QWidget *parent)
     , m_shiftCheckTimer(new QTimer(this))
     , m_reportTimer(new QTimer(this))
     , m_reportStep(0)
+    , m_serverHeartbeatTimer(new QTimer(this))
+    , m_serverHeartbeatResponseTimer(new QTimer(this))
+    , m_serverHeartbeatRetryCount(0)
     , m_agtTcpServer(new QTcpServer(this))
     , m_lastEd2Status(0)
     , m_lastEd3Status(0)
@@ -430,6 +433,12 @@ void MainWindow::setupConnections()
     m_reportTimer->setInterval(1000);  // 1秒间隔
     connect(m_reportTimer, &QTimer::timeout, this, &MainWindow::onReportTimerTimeout);
     qCInfo(logData) << "定时上报定时器已初始化";
+    
+    // 服务端心跳包定时器设置
+    m_serverHeartbeatTimer->setInterval(30000);  // 30秒发送一次
+    m_serverHeartbeatResponseTimer->setSingleShot(true);  // 响应超时单次触发
+    connect(m_serverHeartbeatTimer, &QTimer::timeout, this, &MainWindow::onServerHeartbeatTimerTimeout);
+    connect(m_serverHeartbeatResponseTimer, &QTimer::timeout, this, &MainWindow::onServerHeartbeatResponseTimerTimeout);
     
     // AGT指令TCP服务端设置
     connect(m_agtTcpServer, &QTcpServer::newConnection, this, &MainWindow::onAgtTcpServerNewConnection);
@@ -3241,6 +3250,12 @@ void MainWindow::onServerTcpConnected()
     
     // 启动定时上报
     startPeriodicReport();
+    
+    // 启动心跳包定时器（30秒后发送第一次ping）
+    m_serverHeartbeatRetryCount = 0;
+    m_serverHeartbeatResponseTimer->stop();
+    m_serverHeartbeatTimer->start();
+    qCInfo(logData) << "服务端心跳包定时器已启动";
 }
 
 void MainWindow::onServerTcpDisconnected()
@@ -3255,13 +3270,32 @@ void MainWindow::onServerTcpDisconnected()
     
     // 停止定时上报
     stopPeriodicReport();
+    
+    // 停止心跳包定时器
+    m_serverHeartbeatTimer->stop();
+    m_serverHeartbeatResponseTimer->stop();
+    qCInfo(logData) << "服务端心跳包定时器已停止";
 }
 
 void MainWindow::onServerTcpDataReceived(const QByteArray &data)
 {
     QString message = QString::fromUtf8(data);
     qCInfo(logData) << QString("接收到服务端数据: %1").arg(message);
-    // TODO: 后续实现服务端数据解析
+    
+    // 解析心跳pong响应 {"message":"pong","success":true}
+    QJsonParseError parseError;
+    QJsonDocument jsonDoc = QJsonDocument::fromJson(data, &parseError);
+    if (parseError.error == QJsonParseError::NoError && jsonDoc.isObject()) {
+        QJsonObject obj = jsonDoc.object();
+        if (obj.value("message").toString() == "pong" && obj.value("success").toBool()) {
+            m_serverHeartbeatResponseTimer->stop();
+            m_serverHeartbeatRetryCount = 0;
+            qCInfo(logData) << "收到服务端心跳pong响应";
+            return;
+        }
+    }
+    
+    // TODO: 后续实现其他服务端数据解析
 }
 
 void MainWindow::onServerTcpError(const QString &error)
@@ -3277,6 +3311,43 @@ void MainWindow::onServerConnectionStatusReceived(bool isConnected)
 {
     m_serverTcpConnected = isConnected;
     updateServerConnectionStatus();
+}
+
+void MainWindow::onServerHeartbeatTimerTimeout()
+{
+    // 停止心跳定时器，发送ping后等待pong
+    m_serverHeartbeatTimer->stop();
+    m_serverHeartbeatRetryCount = 0;
+    
+    QJsonObject pingObj;
+    pingObj.insert("action", "ping");
+    QJsonDocument jsonDoc(pingObj);
+    QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
+    m_serverTcpWorkerThread->sendString(jsonData);
+    qCInfo(logData) << "发送服务端心跳ping";
+    
+    m_serverHeartbeatResponseTimer->start(10000);  // 10秒内等待pong
+}
+
+void MainWindow::onServerHeartbeatResponseTimerTimeout()
+{
+    // 未收到pong，重发
+    m_serverHeartbeatRetryCount++;
+    if (m_serverHeartbeatRetryCount <= 3) {
+        QJsonObject pingObj;
+        pingObj.insert("action", "ping");
+        QJsonDocument jsonDoc(pingObj);
+        QString jsonData = jsonDoc.toJson(QJsonDocument::Compact);
+        m_serverTcpWorkerThread->sendString(jsonData);
+        qCWarning(logData) << QString("心跳未响应，第%1次重发").arg(m_serverHeartbeatRetryCount);
+        m_serverHeartbeatResponseTimer->start(10000);  // 再等10秒
+    } else {
+        QMessageBox::warning(this, "通讯超时", "服务端心跳通讯超时，连续3次重发均未收到响应。\n连接保持不断开，将重新开始心跳检测。");
+        qCWarning(logData) << "服务端心跳通讯超时，重发3次后均未响应";
+        m_serverHeartbeatRetryCount = 0;
+        m_serverHeartbeatResponseTimer->stop();
+        m_serverHeartbeatTimer->start();  // 30秒后重新开始下一轮心跳
+    }
 }
 
 void MainWindow::onTcpDataReceived(const QByteArray &data)

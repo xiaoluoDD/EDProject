@@ -321,6 +321,11 @@ private:
     QTimer *m_reportTimer;  // 定时上报定时器
     int m_reportStep;       // 当前上报步骤（0=槽位, 1=统计, 2=库区, 3=引取）
     
+    // 服务端心跳包相关
+    QTimer *m_serverHeartbeatTimer;       // 心跳发送定时器（30秒间隔）
+    QTimer *m_serverHeartbeatResponseTimer;  // 响应超时定时器（单次10秒）
+    int m_serverHeartbeatRetryCount;       // 当前重发次数（0-3）
+    
     // PLC状态跟踪（用于去重，避免重复处理相同状态）
     QList<unsigned char> m_lastAgtSlotStatuses;  // AGT滑槽6个字节的上一次状态
     unsigned char m_lastEd2Status;  // ED2状态的上一次值
@@ -330,6 +335,8 @@ private:
 private slots:
     void onReportTimerTimeout();  // 定时器超时处理
     void onShiftCheckTimerTimeout();  // 班次检测定时器超时处理
+    void onServerHeartbeatTimerTimeout();      // 服务端心跳发送定时器超时
+    void onServerHeartbeatResponseTimerTimeout();  // 服务端心跳响应超时
     
 private:
     void sendSlotInfoToServer();           // 发送槽位信息
