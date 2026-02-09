@@ -1,6 +1,7 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
 #include "logger.h"
+#include "agtslottabledelegate.h"
 #include <QHeaderView>
 #include <QMenu>
 #include <QCursor>
@@ -6686,9 +6687,13 @@ void MainWindow::setupAgtSlotTable()
     // 设置4个AGT滑槽记录表格的属性
     QStringList agtSlotHeaders;
     agtSlotHeaders << "滑槽号" << "车型代码" << "车型名称" << "日期时间";
+
+    // 使用自定义委托实现每3行共用同一背景色的交替显示
+    AgtSlotTableDelegate *agtSlotDelegate = new AgtSlotTableDelegate(this);
     
     // 实托盘搬入表格
-    ui->tableWidget_agt_slot_full_in->setAlternatingRowColors(true);
+    ui->tableWidget_agt_slot_full_in->setAlternatingRowColors(false);
+    ui->tableWidget_agt_slot_full_in->setItemDelegate(agtSlotDelegate);
     ui->tableWidget_agt_slot_full_in->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tableWidget_agt_slot_full_in->setSortingEnabled(false);
     ui->tableWidget_agt_slot_full_in->setHorizontalHeaderLabels(agtSlotHeaders);
@@ -6698,7 +6703,8 @@ void MainWindow::setupAgtSlotTable()
     ui->tableWidget_agt_slot_full_in->setColumnWidth(3, 180); // 日期时间
     
     // 实托盘搬出表格
-    ui->tableWidget_agt_slot_full_out->setAlternatingRowColors(true);
+    ui->tableWidget_agt_slot_full_out->setAlternatingRowColors(false);
+    ui->tableWidget_agt_slot_full_out->setItemDelegate(agtSlotDelegate);
     ui->tableWidget_agt_slot_full_out->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tableWidget_agt_slot_full_out->setSortingEnabled(false);
     ui->tableWidget_agt_slot_full_out->setHorizontalHeaderLabels(agtSlotHeaders);
@@ -6708,7 +6714,8 @@ void MainWindow::setupAgtSlotTable()
     ui->tableWidget_agt_slot_full_out->setColumnWidth(3, 180); // 日期时间
     
     // 空托盘搬入表格
-    ui->tableWidget_agt_slot_empty_in->setAlternatingRowColors(true);
+    ui->tableWidget_agt_slot_empty_in->setAlternatingRowColors(false);
+    ui->tableWidget_agt_slot_empty_in->setItemDelegate(agtSlotDelegate);
     ui->tableWidget_agt_slot_empty_in->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tableWidget_agt_slot_empty_in->setSortingEnabled(false);
     ui->tableWidget_agt_slot_empty_in->setHorizontalHeaderLabels(agtSlotHeaders);
@@ -6718,7 +6725,8 @@ void MainWindow::setupAgtSlotTable()
     ui->tableWidget_agt_slot_empty_in->setColumnWidth(3, 180); // 日期时间
     
     // 空托盘搬出表格
-    ui->tableWidget_agt_slot_empty_out->setAlternatingRowColors(true);
+    ui->tableWidget_agt_slot_empty_out->setAlternatingRowColors(false);
+    ui->tableWidget_agt_slot_empty_out->setItemDelegate(agtSlotDelegate);
     ui->tableWidget_agt_slot_empty_out->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tableWidget_agt_slot_empty_out->setSortingEnabled(false);
     ui->tableWidget_agt_slot_empty_out->setHorizontalHeaderLabels(agtSlotHeaders);

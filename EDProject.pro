@@ -9,6 +9,7 @@ TEMPLATE = app
 SOURCES += \
     main.cpp \
     mainwindow.cpp \
+    agtslottabledelegate.cpp \
     datamodel.cpp \
     ed2linewidget.cpp \
     logger.cpp \
@@ -22,6 +23,7 @@ SOURCES += \
 # 头文件
 HEADERS += \
     mainwindow.h \
+    agtslottabledelegate.h \
     datamodel.h \
     ed2linewidget.h \
     logger.h \
