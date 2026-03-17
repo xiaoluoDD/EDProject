@@ -10,6 +10,7 @@ SOURCES += \
     main.cpp \
     mainwindow.cpp \
     agtslottabledelegate.cpp \
+    connectiondisconnectlog.cpp \
     datamodel.cpp \
     ed2linewidget.cpp \
     logger.cpp \
@@ -24,6 +25,7 @@ SOURCES += \
 HEADERS += \
     mainwindow.h \
     agtslottabledelegate.h \
+    connectiondisconnectlog.h \
     datamodel.h \
     ed2linewidget.h \
     logger.h \

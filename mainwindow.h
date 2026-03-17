@@ -31,6 +31,8 @@
 #include <QDateEdit>
 #include <QDate>
 #include <QTime>
+#include <QDateTime>
+#include "connectiondisconnectlog.h"
 #include "datamodel.h"
 #include "ed2linewidget.h"
 #include "modelmanager.h"
@@ -180,6 +182,7 @@ private:
     void saveTcpConfigToDatabase();
     void loadTcpConfigFromDatabase();
     void saveServerConfigToDatabase();
+    void saveShiftSettingsToDatabase();  // 退出时保存班次时间设置（从当前UI写入数据库）
     void loadServerConfigFromDatabase();
     void saveDatabaseConfigToFile(const QString &hostName, int port, const QString &databaseName, const QString &userName, const QString &password);  // 保存数据库配置到配置文件
     void loadDatabaseConfigFromFile();  // 从配置文件加载数据库配置
@@ -307,6 +310,16 @@ private:
     // TCP连接状态缓存（用于快速查询，避免跨线程调用）
     bool m_tcpConnected;  // PLC连接状态
     bool m_serverTcpConnected;  // 服务端连接状态
+    // 连接断开记录（从首次连接后开始统计，写入独立日志 connection_disconnect_yyyy-MM-dd.log）
+    QDateTime m_plcFirstConnectedTime;       // PLC 首次连接时间
+    QDateTime m_plcLastConnectedTime;        // PLC 上一次连接时间（每次连接时更新，断开时用于日志）
+    int m_plcDisconnectCount;                // PLC 断开次数
+    QDateTime m_serverFirstConnectedTime;    // 服务端首次连接时间
+    QDateTime m_serverLastConnectedTime;     // 服务端上一次连接时间
+    int m_serverDisconnectCount;             // 服务端断开次数
+    QDateTime m_agtFirstClientConnectedTime; // AGT 首次有客户端连接时间
+    QDateTime m_agtLastClientConnectedTime;  // AGT 上一次有客户端连接时间
+    int m_agtClientDisconnectCount;          // AGT 客户端断开次数
     
     // 总装引取班次
     bool m_pickupIsDayShift;  // true=白班, false=夜班

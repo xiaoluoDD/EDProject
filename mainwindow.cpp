@@ -39,6 +39,9 @@ MainWindow::MainWindow(QWidget *parent)
     , m_modelEditEnabled(false)
     , m_tcpConnected(false)
     , m_serverTcpConnected(false)
+    , m_plcDisconnectCount(0)
+    , m_serverDisconnectCount(0)
+    , m_agtClientDisconnectCount(0)
     , m_pickupIsDayShift(true)  // 默认白班
     , m_pickupShiftAutoMode(true)  // 默认自动模式
     , m_pickupShiftTimer(new QTimer(this))
@@ -3220,6 +3223,11 @@ void MainWindow::onTcpConnected()
 {
     qCInfo(logData) << "PLC TCP连接已建立";
     m_tcpConnected = true;  // 更新连接状态缓存
+    QDateTime now = QDateTime::currentDateTime();
+    if (!m_plcFirstConnectedTime.isValid()) {
+        m_plcFirstConnectedTime = now;
+    }
+    m_plcLastConnectedTime = now;
     updateConnectionStatus();
     
     // 更新按钮状态
@@ -3231,6 +3239,10 @@ void MainWindow::onTcpDisconnected()
 {
     qCInfo(logData) << "PLC TCP连接已断开";
     m_tcpConnected = false;
+    if (m_plcFirstConnectedTime.isValid()) {
+        m_plcDisconnectCount++;
+        ConnectionDisconnectLog::log("PLC连接", m_plcDisconnectCount, m_plcFirstConnectedTime, m_plcLastConnectedTime);
+    }
     updateConnectionStatus();
     
     // 更新按钮状态
@@ -3243,6 +3255,11 @@ void MainWindow::onServerTcpConnected()
 {
     qCInfo(logData) << "服务端TCP连接已建立";
     m_serverTcpConnected = true;  // 更新连接状态缓存
+    QDateTime now = QDateTime::currentDateTime();
+    if (!m_serverFirstConnectedTime.isValid()) {
+        m_serverFirstConnectedTime = now;
+    }
+    m_serverLastConnectedTime = now;
     updateServerConnectionStatus();
     
     // 更新按钮状态
@@ -3263,6 +3280,10 @@ void MainWindow::onServerTcpDisconnected()
 {
     qCInfo(logData) << "服务端TCP连接已断开";
     m_serverTcpConnected = false;
+    if (m_serverFirstConnectedTime.isValid()) {
+        m_serverDisconnectCount++;
+        ConnectionDisconnectLog::log("服务端连接", m_serverDisconnectCount, m_serverFirstConnectedTime, m_serverLastConnectedTime);
+    }
     updateServerConnectionStatus();
     
     // 更新按钮状态
@@ -4119,8 +4140,10 @@ void MainWindow::saveDataToDatabase()
     savePositionDataToDatabase();
     saveED3PositionDataToDatabase();
     
-    // 保存TCP配置
+    // 保存PLC/系统设置（从当前界面读取并写入，避免退出时被默认值覆盖）
     saveTcpConfigToDatabase();
+    saveServerConfigToDatabase();
+    saveShiftSettingsToDatabase();
     
     qCInfo(logData) << "数据保存完成";
 }
@@ -4351,12 +4374,13 @@ void MainWindow::saveTcpConfigToDatabase()
 {
     qCInfo(logData) << "保存TCP配置到数据库";
     
+    // 从PLC通讯设置界面读取当前配置，避免关闭时用错误值覆盖用户已保存的配置
     TcpConfig config;
-    config.serverHost = "localhost"; // 从UI获取
-    config.serverPort = 8080; // 从UI获取
-    config.heartbeatInterval = 30000; // 从UI获取
-    config.reconnectInterval = 5000; // 从UI获取
-    config.autoReconnect = true; // 从UI获取
+    config.serverHost = ui->lineEdit_server_ip->text().trimmed();
+    config.serverPort = ui->spinBox_server_port->value();
+    config.heartbeatInterval = 30000;
+    config.reconnectInterval = 5000;
+    config.autoReconnect = true;
     config.lastConnected = QDateTime::currentDateTime();
     
     if (m_database->saveTcpConfig(config)) {
@@ -4411,6 +4435,28 @@ void MainWindow::saveServerConfigToDatabase()
         qCInfo(logData) << "服务端配置已保存到数据库";
     } else {
         qCWarning(logData) << "服务端配置保存失败";
+    }
+}
+
+void MainWindow::saveShiftSettingsToDatabase()
+{
+    qCInfo(logData) << "保存班次时间设置到数据库（退出时从当前UI写入）";
+    
+    QTime dayShiftStart = ui->timeEdit_day_shift_start->time();
+    QTime dayShiftEnd = ui->timeEdit_day_shift_end->time();
+    QTime nightShiftStart = ui->timeEdit_night_shift_start->time();
+    QTime nightShiftEnd = ui->timeEdit_night_shift_end->time();
+    
+    bool ok = true;
+    ok &= m_database->saveSystemConfig("day_shift_start", dayShiftStart.toString("HH:mm"));
+    ok &= m_database->saveSystemConfig("day_shift_end", dayShiftEnd.toString("HH:mm"));
+    ok &= m_database->saveSystemConfig("night_shift_start", nightShiftStart.toString("HH:mm"));
+    ok &= m_database->saveSystemConfig("night_shift_end", nightShiftEnd.toString("HH:mm"));
+    
+    if (ok) {
+        qCInfo(logData) << "班次时间设置已保存到数据库";
+    } else {
+        qCWarning(logData) << "班次时间设置保存失败";
     }
 }
 
@@ -8990,6 +9036,11 @@ void MainWindow::onAgtTcpServerNewConnection()
 {
     QTcpSocket *client = m_agtTcpServer->nextPendingConnection();
     if (client) {
+        QDateTime now = QDateTime::currentDateTime();
+        if (m_agtClients.isEmpty() && !m_agtFirstClientConnectedTime.isValid()) {
+            m_agtFirstClientConnectedTime = now;
+        }
+        m_agtLastClientConnectedTime = now;
         m_agtClients.append(client);
         connect(client, &QTcpSocket::disconnected, this, &MainWindow::onAgtTcpClientDisconnected);
         connect(client, &QTcpSocket::readyRead, this, &MainWindow::onAgtTcpClientDataReceived);
@@ -9005,8 +9056,15 @@ void MainWindow::onAgtTcpClientDisconnected()
 {
     QTcpSocket *client = qobject_cast<QTcpSocket*>(sender());
     if (client) {
-        qCInfo(logData) << QString("客户端断开AGT指令服务端连接，IP: %1")
-                       .arg(client->peerAddress().toString());
+        QString clientAddr = client->peerAddress().toString();
+        qCInfo(logData) << QString("客户端断开AGT指令服务端连接，IP: %1").arg(clientAddr);
+        if (m_agtFirstClientConnectedTime.isValid()) {
+            m_agtClientDisconnectCount++;
+            ConnectionDisconnectLog::log("AGT客户端", m_agtClientDisconnectCount,
+                                         m_agtFirstClientConnectedTime,
+                                         m_agtLastClientConnectedTime,
+                                         QString("IP: %1").arg(clientAddr));
+        }
         m_agtClients.removeAll(client);
         client->deleteLater();
         qCInfo(logData) << QString("当前客户端数: %1").arg(m_agtClients.size());
