@@ -6967,7 +6967,7 @@ void MainWindow::loadAgtSlotRecordsFromDatabase()
     ui->tableWidget_agt_slot_empty_in->setRowCount(0);
     ui->tableWidget_agt_slot_empty_out->setRowCount(0);
     
-    // 填充数据
+    // 填充数据：数据库 ORDER BY record_time ASC，每条 insertRow(0)，结果最新在上（与实时插入一致）
     for (const AgtSlotRecord &record : records) {
         addAgtSlotRecordToTable(record);
     }
@@ -9160,16 +9160,14 @@ void MainWindow::onHistorySearchClicked()
         ui->tableWidget_history_records->setColumnWidth(3, 150);  // 车型名称
         ui->tableWidget_history_records->setColumnWidth(4, 100);  // 状态
         
-        // 填充数据
+        // 填充数据（与AGT滑槽界面一致：按时间升序遍历，每次插入第0行，最新在上）
         for (const AgtSlotRecord &record : records) {
-            int row = ui->tableWidget_history_records->rowCount();
-            ui->tableWidget_history_records->insertRow(row);
-            
-            ui->tableWidget_history_records->setItem(row, 0, new QTableWidgetItem(record.recordTime.toString("yyyy-MM-dd HH:mm:ss")));
-            ui->tableWidget_history_records->setItem(row, 1, new QTableWidgetItem(QString::number(record.slotNumber)));
-            ui->tableWidget_history_records->setItem(row, 2, new QTableWidgetItem(record.modelCode));
-            ui->tableWidget_history_records->setItem(row, 3, new QTableWidgetItem(record.modelName));
-            ui->tableWidget_history_records->setItem(row, 4, new QTableWidgetItem(record.status));
+            ui->tableWidget_history_records->insertRow(0);
+            ui->tableWidget_history_records->setItem(0, 0, new QTableWidgetItem(record.recordTime.toString("yyyy-MM-dd HH:mm:ss")));
+            ui->tableWidget_history_records->setItem(0, 1, new QTableWidgetItem(QString::number(record.slotNumber)));
+            ui->tableWidget_history_records->setItem(0, 2, new QTableWidgetItem(record.modelCode));
+            ui->tableWidget_history_records->setItem(0, 3, new QTableWidgetItem(record.modelName));
+            ui->tableWidget_history_records->setItem(0, 4, new QTableWidgetItem(record.status));
         }
         
         qCInfo(logData) << QString("加载了%1条AGT滑槽记录").arg(records.size());
