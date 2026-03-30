@@ -6,6 +6,7 @@
 #include <QFile>
 #include <QTextStream>
 #include <QDateTime>
+#include <QDate>
 #include <QMutex>
 #include <QDir>
 
@@ -59,6 +60,7 @@ private:
     QFile* m_logFile;
     QTextStream* m_logStream;
     QString m_logFilePath;
+    QDate m_logFileDate;  // 当前日志文件对应的自然日（跨日自动切换文件）
     
     // 日志级别
     LogLevel m_logLevel;
@@ -71,6 +73,7 @@ private:
     QString formatMessage(const QString &level, const QString &module, const QString &message);
     void ensureLogDirectory();
     void rotateLogFile();
+    void ensureLogFileForCurrentDate();  // 若已跨自然日则切换到新的 edproject_yyyy-MM-dd.log
     
     // 静态消息处理器
     static void messageHandler(QtMsgType type, const QMessageLogContext &context, const QString &msg);

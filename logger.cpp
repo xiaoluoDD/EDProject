@@ -3,6 +3,7 @@
 #include <QStandardPaths>
 #include <QCoreApplication>
 #include <QDebug>
+#include <QDate>
 
 // 定义日志分类
 Q_LOGGING_CATEGORY(logMain, "main")
@@ -86,6 +87,8 @@ void Logger::initialize()
                              .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss.zzz"));
     *m_logStream << initCompleteMsg << Qt::endl;
     m_logStream->flush();
+
+    m_logFileDate = QDate::currentDate();
 }
 
 void Logger::setLogLevel(LogLevel level)
@@ -148,10 +151,54 @@ void Logger::critical(const QString &module, const QString &message)
     }
 }
 
+void Logger::ensureLogFileForCurrentDate()
+{
+    const QDate today = QDate::currentDate();
+    if (!m_logFile || !m_logStream || !m_logFileDate.isValid() || today == m_logFileDate) {
+        return;
+    }
+
+    delete m_logStream;
+    m_logStream = nullptr;
+    m_logFile->close();
+    delete m_logFile;
+    m_logFile = nullptr;
+
+    ensureLogDirectory();
+    QString appDir = QCoreApplication::applicationDirPath();
+    QString logDir = appDir + "/log";
+    QString dateStr = today.toString("yyyy-MM-dd");
+    m_logFilePath = QString("%1/edproject_%2.log").arg(logDir).arg(dateStr);
+
+    m_logFile = new QFile(m_logFilePath);
+    if (!m_logFile->open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
+        qWarning() << "无法打开新日期日志文件:" << m_logFilePath;
+        delete m_logFile;
+        m_logFile = nullptr;
+        m_logFileDate = QDate();
+        return;
+    }
+
+    m_logStream = new QTextStream(m_logFile);
+    m_logStream->setEncoding(QStringConverter::Utf8);
+    if (m_logFile->size() == 0) {
+        *m_logStream << "\xEF\xBB\xBF";
+    }
+    m_logFileDate = today;
+
+    QString switchMsg = QString("[%1] [INFO] [Logger] 主日志已按自然日切换至文件: %2")
+                        .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss.zzz"))
+                        .arg(m_logFilePath);
+    *m_logStream << switchMsg << Qt::endl;
+    m_logStream->flush();
+}
+
 void Logger::writeToFile(const QString &level, const QString &module, const QString &message)
 {
     QMutexLocker locker(&m_writeMutex);
-    
+
+    ensureLogFileForCurrentDate();
+
     if (!m_logStream || !m_logFile) {
         return;
     }
@@ -211,22 +258,26 @@ void Logger::rotateLogFile()
         m_logFile = nullptr;
     }
     
-    // 重新打开日志文件
+    // 重新打开日志文件（不可再调用 info/writeToFile，避免在 m_writeMutex 内重入死锁）
     m_logFile = new QFile(m_logFilePath);
     if (m_logFile->open(QIODevice::WriteOnly | QIODevice::Append | QIODevice::Text)) {
         m_logStream = new QTextStream(m_logFile);
         m_logStream->setEncoding(QStringConverter::Utf8);
         *m_logStream << "\xEF\xBB\xBF";
-        
-        info("Logger", "日志文件已轮转");
+        QString rotMsg = QString("[%1] [INFO] [Logger] 日志文件已轮转")
+                         .arg(QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss.zzz"));
+        *m_logStream << rotMsg << Qt::endl;
+        m_logStream->flush();
     }
 }
 
 void Logger::messageHandler(QtMsgType type, const QMessageLogContext &context, const QString &msg)
 {
     Logger* logger = Logger::instance();
-    if (!logger || !logger->m_logStream || !logger->m_logFile) return;
-    
+    if (!logger) {
+        return;
+    }
+
     QString level;
     switch (type) {
         case QtDebugMsg:
@@ -251,7 +302,6 @@ void Logger::messageHandler(QtMsgType type, const QMessageLogContext &context, c
         module = "Unknown";
     }
     
-    // 直接写入文件，避免递归调用
     QString timestamp = QDateTime::currentDateTime().toString("yyyy-MM-dd hh:mm:ss.zzz");
     QString formattedMessage = QString("[%1] [%2] [%3] %4")
                               .arg(timestamp)
@@ -260,6 +310,10 @@ void Logger::messageHandler(QtMsgType type, const QMessageLogContext &context, c
                               .arg(msg);
     
     QMutexLocker locker(&logger->m_writeMutex);
+    logger->ensureLogFileForCurrentDate();
+    if (!logger->m_logStream || !logger->m_logFile) {
+        return;
+    }
     *logger->m_logStream << formattedMessage << Qt::endl;
     logger->m_logStream->flush();
     
