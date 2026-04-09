@@ -3505,6 +3505,79 @@ void MainWindow::sendAgtSlotRecordToServer(const AgtSlotRecord &record, int slot
                     .arg(slotNumber).arg(record.modelName).arg(record.status).arg(m_agtClients.size());
 }
 
+namespace {
+
+/** 将 data 尽量完整写入 socket（处理大包单次 write 未写完的情况） */
+static bool writeAllToSocket(QTcpSocket *socket, const QByteArray &data)
+{
+    if (!socket || socket->state() != QAbstractSocket::ConnectedState) {
+        return false;
+    }
+    const char *ptr = data.constData();
+    qint64 remaining = data.size();
+    while (remaining > 0) {
+        qint64 n = socket->write(ptr, remaining);
+        if (n < 0) {
+            qCWarning(logData) << QString("socket 写入失败: %1").arg(socket->errorString());
+            return false;
+        }
+        if (n == 0) {
+            if (!socket->waitForBytesWritten(30000)) {
+                qCWarning(logData) << "socket waitForBytesWritten 超时";
+                return false;
+            }
+            continue;
+        }
+        ptr += n;
+        remaining -= n;
+    }
+    socket->flush();
+    return true;
+}
+
+} // namespace
+
+void MainWindow::sendAssemblyRecordsFullSnapshotToClient(QTcpSocket *client)
+{
+    if (!client) {
+        return;
+    }
+    if (client->state() != QAbstractSocket::ConnectedState) {
+        return;
+    }
+
+    QDateTime startTime, endTime;
+    getCurrentShiftTimeRange(startTime, endTime);
+    const QList<AssemblyRecord> records = m_database->loadAssemblyRecordsByTimeRange(startTime, endTime);
+
+    QJsonArray arr;
+    for (const AssemblyRecord &r : records) {
+        QJsonObject item;
+        item[QStringLiteral("modelName")] = r.modelName;
+        item[QStringLiteral("time")] = r.recordDateTime.toString(QStringLiteral("yyyy-MM-dd hh:mm:ss"));
+        arr.append(item);
+    }
+
+    QJsonObject root;
+    root[QStringLiteral("instructionType")] = QStringLiteral("总装引取全量");
+    root[QStringLiteral("recordCount")] = arr.size();
+    root[QStringLiteral("shiftStart")] = startTime.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    root[QStringLiteral("shiftEnd")] = endTime.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    root[QStringLiteral("records")] = arr;
+
+    const QByteArray payload = QJsonDocument(root).toJson(QJsonDocument::Compact);
+
+    if (writeAllToSocket(client, payload)) {
+        qCInfo(logData) << QString("已向新客户端发送总装引取全量，记录数: %1，载荷: %2 字节，班次: %3 ~ %4")
+                               .arg(arr.size())
+                               .arg(payload.size())
+                               .arg(startTime.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")))
+                               .arg(endTime.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")));
+    } else {
+        qCWarning(logData) << QString("向新客户端发送总装引取全量失败，记录数: %1").arg(arr.size());
+    }
+}
+
 void MainWindow::sendAssemblyRecordToClients(const QString &modelName)
 {
     // 检查是否有客户端连接
@@ -9049,6 +9122,8 @@ void MainWindow::onAgtTcpServerNewConnection()
                        .arg(client->peerAddress().toString())
                        .arg(client->peerPort())
                        .arg(m_agtClients.size());
+
+        sendAssemblyRecordsFullSnapshotToClient(client);
     }
 }
 

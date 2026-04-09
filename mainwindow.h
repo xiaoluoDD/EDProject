@@ -168,6 +168,7 @@ private:
     void sendRecordToServer(const DataModel::TrayRecord &record);
     void sendAgtSlotRecordToServer(const AgtSlotRecord &record, int slotNumber);  // 发送AGT滑槽记录到服务端
     void sendAssemblyRecordToClients(const QString &modelName);  // 发送总装记录到客户端
+    void sendAssemblyRecordsFullSnapshotToClient(QTcpSocket *client);  // 新客户端连接时发送当前班次总装记录全量
     
     // 数据库相关方法
     void initializeDatabase();
