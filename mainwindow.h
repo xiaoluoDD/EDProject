@@ -59,6 +59,10 @@ public:
     MainWindow(QWidget *parent = nullptr);
     ~MainWindow();
 
+public slots:
+    /** 单实例：将已打开的主窗口提到前台并显示 */
+    void bringToForeground();
+
 protected:
     void closeEvent(QCloseEvent *event) override;  // 重写关闭事件，需要密码验证
 

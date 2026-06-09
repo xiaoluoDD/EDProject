@@ -122,6 +122,16 @@ MainWindow::~MainWindow()
     qCInfo(logUI) << "MainWindow析构完成";
 }
 
+void MainWindow::bringToForeground()
+{
+    show();
+    if (isMinimized()) {
+        showNormal();
+    }
+    raise();
+    activateWindow();
+}
+
 void MainWindow::setupUI()
 {
     // 设置窗口属性
