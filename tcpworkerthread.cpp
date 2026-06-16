@@ -14,6 +14,7 @@ TcpWorkerThread::TcpWorkerThread(QObject *parent)
     , m_reconnectTimer(nullptr)
     , m_isManualDisconnect(false)
     , m_isSchedulingReconnectTimer(false)
+    , m_protocolMode(TcpClient::ProtocolMode::Binary78)
 {
     qCInfo(logData) << "TcpWorkerThread构造函数";
 }
@@ -34,6 +35,7 @@ void TcpWorkerThread::run()
     m_workerObject->moveToThread(this);  // 先移动workerObject到当前线程
     
     m_tcpClient = new TcpClient(m_workerObject);
+    m_tcpClient->setProtocolMode(m_protocolMode);
     
     // 将TcpClient移动到当前线程（这会同时移动其子对象socket）
     m_tcpClient->moveToThread(this);
@@ -193,6 +195,14 @@ void TcpWorkerThread::queryConnectionStatus()
     // 直接调用，因为已经在工作线程中
     bool connected = m_tcpClient->isConnected();
     emit connectionStatusReceived(connected);
+}
+
+void TcpWorkerThread::setProtocolMode(TcpClient::ProtocolMode mode)
+{
+    m_protocolMode = mode;
+    if (m_tcpClient) {
+        m_tcpClient->setProtocolMode(mode);
+    }
 }
 
 void TcpWorkerThread::setReconnectConfig(bool autoReconnect, int reconnectInterval)

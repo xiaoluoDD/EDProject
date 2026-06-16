@@ -19,6 +19,153 @@
 #include <QJsonDocument>
 #include <QJsonArray>
 #include <QCloseEvent>
+#include <QStringDecoder>
+#include <QVector>
+#ifdef Q_OS_WIN
+#include <windows.h>
+#endif
+
+namespace {
+
+bool extractCompleteJsonObject(QByteArray &buffer, QByteArray &jsonOut)
+{
+    while (!buffer.isEmpty() && buffer.at(0) != '{') {
+        buffer.remove(0, 1);
+    }
+    if (buffer.isEmpty()) {
+        return false;
+    }
+
+    int depth = 0;
+    bool inString = false;
+    bool escape = false;
+    for (int i = 0; i < buffer.size(); ++i) {
+        const char c = buffer.at(i);
+        if (inString) {
+            if (escape) {
+                escape = false;
+            } else if (c == '\\') {
+                escape = true;
+            } else if (c == '"') {
+                inString = false;
+            }
+            continue;
+        }
+        if (c == '"') {
+            inString = true;
+            continue;
+        }
+        if (c == '{') {
+            ++depth;
+        } else if (c == '}') {
+            --depth;
+            if (depth == 0) {
+                jsonOut = buffer.left(i + 1);
+                buffer.remove(0, i + 1);
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+#ifdef Q_OS_WIN
+QByteArray convertCodePageToUtf8(const QByteArray &data, unsigned int codePage)
+{
+    if (data.isEmpty()) {
+        return data;
+    }
+
+    const int wideLen = MultiByteToWideChar(codePage, 0, data.constData(), data.size(), nullptr, 0);
+    if (wideLen <= 0) {
+        return {};
+    }
+
+    QVector<wchar_t> wide(wideLen, L'\0');
+    if (MultiByteToWideChar(codePage, 0, data.constData(), data.size(), wide.data(), wideLen) <= 0) {
+        return {};
+    }
+
+    const int utf8Len = WideCharToMultiByte(CP_UTF8, 0, wide.constData(), wideLen, nullptr, 0, nullptr, nullptr);
+    if (utf8Len <= 0) {
+        return {};
+    }
+
+    QByteArray utf8(utf8Len, '\0');
+    if (WideCharToMultiByte(CP_UTF8, 0, wide.constData(), wideLen, utf8.data(), utf8Len, nullptr, nullptr) <= 0) {
+        return {};
+    }
+    return utf8;
+}
+#endif
+
+QJsonDocument parseServerJsonDocument(const QByteArray &data, QJsonParseError *error)
+{
+    QJsonDocument doc = QJsonDocument::fromJson(data, error);
+    if (error->error == QJsonParseError::NoError && doc.isObject()) {
+        return doc;
+    }
+
+#ifdef Q_OS_WIN
+    const struct {
+        unsigned int codePage;
+        const char *name;
+    } codePages[] = {
+        {54936, "GB18030"},
+        {936, "GBK"},
+        {CP_ACP, "SystemACP"},
+    };
+
+    for (const auto &page : codePages) {
+        const QByteArray utf8 = convertCodePageToUtf8(data, page.codePage);
+        if (utf8.isEmpty()) {
+            qCDebug(logData) << QString("服务端JSON %1 转UTF-8失败").arg(QString::fromLatin1(page.name));
+            continue;
+        }
+        doc = QJsonDocument::fromJson(utf8, error);
+        if (error->error == QJsonParseError::NoError && doc.isObject()) {
+            qCInfo(logData) << QString("服务端JSON使用 %1 编码解析成功").arg(QString::fromLatin1(page.name));
+            return doc;
+        }
+        qCDebug(logData) << QString("服务端JSON %1 解码后仍无法解析: %2")
+                            .arg(QString::fromLatin1(page.name))
+                            .arg(error->errorString());
+    }
+#else
+    const char *encodings[] = {"GB18030", "GBK", "GB2312"};
+    for (const char *encoding : encodings) {
+        QStringDecoder decoder(encoding);
+        if (!decoder.isValid()) {
+            qCDebug(logData) << QString("服务端JSON编码 %1 不可用").arg(QString::fromLatin1(encoding));
+            continue;
+        }
+        const QString text = decoder.decode(data);
+        if (decoder.hasError()) {
+            qCDebug(logData) << QString("服务端JSON %1 解码失败").arg(QString::fromLatin1(encoding));
+            continue;
+        }
+        doc = QJsonDocument::fromJson(text.toUtf8(), error);
+        if (error->error == QJsonParseError::NoError && doc.isObject()) {
+            qCInfo(logData) << QString("服务端JSON使用 %1 编码解析成功").arg(QString::fromLatin1(encoding));
+            return doc;
+        }
+    }
+#endif
+
+    // 最后尝试本地8位编码（中文 Windows 通常为 GBK）
+    const QString localText = QString::fromLocal8Bit(data);
+    if (!localText.isEmpty()) {
+        doc = QJsonDocument::fromJson(localText.toUtf8(), error);
+        if (error->error == QJsonParseError::NoError && doc.isObject()) {
+            qCInfo(logData) << "服务端JSON使用 Local8Bit 编码解析成功";
+            return doc;
+        }
+    }
+
+    return doc;
+}
+
+} // namespace
 
 // 定义默认密码常量（底层不可修改密码）
 const QString MainWindow::DEFAULT_WAREHOUSE_PASSWORD = "666888";
@@ -439,7 +586,8 @@ void MainWindow::setupConnections()
     m_tcpWorkerThread->start();
     qCInfo(logData) << "PLC TCP工作线程已启动";
     
-    // 启动服务端TCP工作线程
+    // 启动服务端TCP工作线程（JSON文本协议，不走78字节PLC解析）
+    m_serverTcpWorkerThread->setProtocolMode(TcpClient::ProtocolMode::JsonText);
     m_serverTcpWorkerThread->start();
     qCInfo(logData) << "服务端TCP工作线程已启动";
     
@@ -501,12 +649,23 @@ void MainWindow::setupTable()
     ui->tableWidget_models->setAlternatingRowColors(true);
     ui->tableWidget_models->setSelectionBehavior(QAbstractItemView::SelectRows);
     ui->tableWidget_models->setSortingEnabled(false);  // 禁用排序，使用筛选功能
-    ui->tableWidget_models->setEditTriggers(QAbstractItemView::NoEditTriggers);  // 默认不可编辑
+    ui->tableWidget_models->setEditTriggers(QAbstractItemView::NoEditTriggers);  // 只读，车型由服务端同步
     
+    ui->tableWidget_models->setColumnCount(4);
     // 设置车型管理表头
     QStringList modelHeaders;
-    modelHeaders << "车型代码" << "车型名称" << "数量";
+    modelHeaders << "装配编号" << "车型代码" << "车型名称" << "数量";
     ui->tableWidget_models->setHorizontalHeaderLabels(modelHeaders);
+    ui->tableWidget_models->setColumnWidth(0, 120);  // 装配编号
+    ui->tableWidget_models->setColumnWidth(1, 120);  // 车型代码
+    ui->tableWidget_models->setColumnWidth(2, 200);  // 车型名称
+    ui->tableWidget_models->setColumnWidth(3, 80);   // 数量
+    
+    // 车型管理：仅显示列表，隐藏手动添加/删除/刷新/修改
+    ui->groupBox_add_model->setVisible(false);
+    ui->pushButton_clear_models->setVisible(false);
+    ui->pushButton_refresh->setVisible(false);
+    ui->pushButton_edit_models->setVisible(false);
     
     // 设置库区管理表格属性
     ui->tableWidget_warehouse->setAlternatingRowColors(true);
@@ -1986,7 +2145,7 @@ void MainWindow::onClearModels()
     // 获取选中的车型代码
     QSet<QString> selectedCodes;
     for (QTableWidgetItem* item : selectedItems) {
-        if (item->column() == 0) { // 车型代码列
+        if (item->column() == 1) { // 车型代码列
             selectedCodes.insert(item->text());
         }
     }
@@ -2056,8 +2215,8 @@ void MainWindow::onModelCellChanged(int row, int column)
         return;
     }
     
-    // 获取车型代码（第0列）
-    QTableWidgetItem *codeItem = ui->tableWidget_models->item(row, 0);
+    // 获取车型代码（第1列）
+    QTableWidgetItem *codeItem = ui->tableWidget_models->item(row, 1);
     if (!codeItem) {
         return;
     }
@@ -2081,7 +2240,7 @@ void MainWindow::onModelCellChanged(int row, int column)
     QString newName = oldName;
     int newQuantity = oldQuantity;
     
-    if (column == 1) {
+    if (column == 2) {
         // 车型名称列
         newName = item->text().trimmed();
         if (newName.isEmpty()) {
@@ -2089,7 +2248,7 @@ void MainWindow::onModelCellChanged(int row, int column)
             item->setText(oldName);
             return;
         }
-    } else if (column == 2) {
+    } else if (column == 3) {
         // 数量列
         bool ok;
         newQuantity = item->text().toInt(&ok);
@@ -2098,10 +2257,13 @@ void MainWindow::onModelCellChanged(int row, int column)
             item->setText(QString::number(oldQuantity));
             return;
         }
-    } else if (column == 0) {
-        // 车型代码列不允许修改
-        QMessageBox::warning(this, "警告", "车型代码不能修改！");
-        item->setText(modelCode);
+    } else if (column == 0 || column == 1) {
+        // 装配编号、车型代码列不允许修改
+        if (column == 0) {
+            item->setText(oldModel.assemblyNumber);
+        } else {
+            item->setText(modelCode);
+        }
         return;
     }
     
@@ -2118,7 +2280,8 @@ void MainWindow::onModelCellChanged(int row, int column)
     updatedModel.code = modelCode;
     updatedModel.name = newName;
     updatedModel.quantity = newQuantity;
-    updatedModel.color = oldModel.color;  // 保持颜色不变
+    updatedModel.color = oldModel.color;
+    updatedModel.assemblyNumber = oldModel.assemblyNumber;
     
     if (m_modelManager->updateModel(modelCode, updatedModel)) {
         // 保存到数据库
@@ -2133,9 +2296,9 @@ void MainWindow::onModelCellChanged(int row, int column)
         qCWarning(logData) << "车型更新失败";
         QMessageBox::warning(this, "错误", "车型更新失败！");
         // 恢复原值
-        if (column == 1) {
+        if (column == 2) {
             item->setText(oldName);
-        } else if (column == 2) {
+        } else if (column == 3) {
             item->setText(QString::number(oldQuantity));
         }
     }
@@ -2342,7 +2505,9 @@ void MainWindow::onModelUpdated(const ModelManager::ModelInfo &model)
 {
     qCInfo(logData) << QString("车型已更新 - 代码:%1, 名称:%2").arg(model.code).arg(model.name);
     updateModelTableRow(model);
+    updateModelComboBox();
     updateAssemblyModelComboBox();
+    saveModelInfoToDatabase(model);
     
     // 同时更新库存区的车型名称
     for (int i = 0; i < ui->tableWidget_warehouse->rowCount(); ++i) {
@@ -2390,14 +2555,17 @@ void MainWindow::addModelTableRow(const ModelManager::ModelInfo &model)
     int row = ui->tableWidget_models->rowCount();
     ui->tableWidget_models->insertRow(row);
     
+    // 装配编号
+    ui->tableWidget_models->setItem(row, 0, new QTableWidgetItem(model.assemblyNumber));
+    
     // 车型代码
-    ui->tableWidget_models->setItem(row, 0, new QTableWidgetItem(model.code));
+    ui->tableWidget_models->setItem(row, 1, new QTableWidgetItem(model.code));
     
     // 车型名称
-    ui->tableWidget_models->setItem(row, 1, new QTableWidgetItem(model.name));
+    ui->tableWidget_models->setItem(row, 2, new QTableWidgetItem(model.name));
     
     // 数量
-    ui->tableWidget_models->setItem(row, 2, new QTableWidgetItem(QString::number(model.quantity)));
+    ui->tableWidget_models->setItem(row, 3, new QTableWidgetItem(QString::number(model.quantity)));
     
     // 颜色列已移除，所有车型默认使用浅绿色
     
@@ -2433,7 +2601,7 @@ void MainWindow::addModelTableRow(const ModelManager::ModelInfo &model)
 void MainWindow::removeModelTableRow(const QString &code)
 {
     for (int i = 0; i < ui->tableWidget_models->rowCount(); ++i) {
-        QTableWidgetItem *item = ui->tableWidget_models->item(i, 0);
+        QTableWidgetItem *item = ui->tableWidget_models->item(i, 1);
         if (item && item->text() == code) {
             ui->tableWidget_models->removeRow(i);
             break;
@@ -2444,10 +2612,11 @@ void MainWindow::removeModelTableRow(const QString &code)
 void MainWindow::updateModelTableRow(const ModelManager::ModelInfo &model)
 {
     for (int i = 0; i < ui->tableWidget_models->rowCount(); ++i) {
-        QTableWidgetItem *item = ui->tableWidget_models->item(i, 0);
+        QTableWidgetItem *item = ui->tableWidget_models->item(i, 1);
         if (item && item->text() == model.code) {
-            ui->tableWidget_models->setItem(i, 1, new QTableWidgetItem(model.name));
-            ui->tableWidget_models->setItem(i, 2, new QTableWidgetItem(QString::number(model.quantity)));
+            ui->tableWidget_models->setItem(i, 0, new QTableWidgetItem(model.assemblyNumber));
+            ui->tableWidget_models->setItem(i, 2, new QTableWidgetItem(model.name));
+            ui->tableWidget_models->setItem(i, 3, new QTableWidgetItem(QString::number(model.quantity)));
             
             // 颜色列已移除，所有车型默认使用浅绿色
             break;
@@ -3290,6 +3459,7 @@ void MainWindow::onServerTcpDisconnected()
 {
     qCInfo(logData) << "服务端TCP连接已断开";
     m_serverTcpConnected = false;
+    m_serverTcpJsonBuffer.clear();
     if (m_serverFirstConnectedTime.isValid()) {
         m_serverDisconnectCount++;
         ConnectionDisconnectLog::log("服务端连接", m_serverDisconnectCount, m_serverFirstConnectedTime, m_serverLastConnectedTime);
@@ -3311,23 +3481,178 @@ void MainWindow::onServerTcpDisconnected()
 
 void MainWindow::onServerTcpDataReceived(const QByteArray &data)
 {
-    QString message = QString::fromUtf8(data);
-    qCInfo(logData) << QString("接收到服务端数据: %1").arg(message);
-    
-    // 解析心跳pong响应 {"message":"pong","success":true}
+    m_serverTcpJsonBuffer.append(data);
+
+    while (true) {
+        QByteArray jsonPayload;
+        if (!extractCompleteJsonObject(m_serverTcpJsonBuffer, jsonPayload)) {
+            break;
+        }
+        qCInfo(logData) << QString("接收到服务端JSON数据，大小: %1 字节").arg(jsonPayload.size());
+        processServerJsonPayload(jsonPayload);
+    }
+
+    if (m_serverTcpJsonBuffer.size() > 1024 * 1024) {
+        qCWarning(logData) << "服务端JSON缓冲区过大，已清空";
+        m_serverTcpJsonBuffer.clear();
+    }
+}
+
+void MainWindow::processServerJsonPayload(const QByteArray &jsonBytes)
+{
     QJsonParseError parseError;
-    QJsonDocument jsonDoc = QJsonDocument::fromJson(data, &parseError);
-    if (parseError.error == QJsonParseError::NoError && jsonDoc.isObject()) {
-        QJsonObject obj = jsonDoc.object();
-        if (obj.value("message").toString() == "pong" && obj.value("success").toBool()) {
-            m_serverHeartbeatResponseTimer->stop();
-            m_serverHeartbeatRetryCount = 0;
-            qCInfo(logData) << "收到服务端心跳pong响应";
-            return;
+    const QJsonDocument jsonDoc = parseServerJsonDocument(jsonBytes, &parseError);
+    if (parseError.error != QJsonParseError::NoError || !jsonDoc.isObject()) {
+        qCWarning(logData) << QString("服务端JSON解析失败: %1, 偏移: %2, 数据预览: %3")
+                              .arg(parseError.errorString())
+                              .arg(parseError.offset)
+                              .arg(QString::fromUtf8(jsonBytes.left(120)));
+        return;
+    }
+
+    const QJsonObject obj = jsonDoc.object();
+    if (obj.value(QStringLiteral("message")).toString() == QLatin1String("pong")
+        && obj.value(QStringLiteral("success")).toBool()) {
+        m_serverHeartbeatResponseTimer->stop();
+        m_serverHeartbeatRetryCount = 0;
+        qCInfo(logData) << "收到服务端心跳pong响应";
+        return;
+    }
+
+    const QString packetType = obj.value(QStringLiteral("type")).toString();
+    if (packetType == QLatin1String("vehicleparts")) {
+        const QString action = obj.value(QStringLiteral("action")).toString();
+        if (action == QLatin1String("insert")) {
+            applyVehiclePartsFromServer(obj.value(QStringLiteral("databody")).toArray());
+        } else {
+            qCDebug(logData) << QString("忽略未处理的 vehicleparts action: %1").arg(action);
+        }
+        return;
+    }
+
+    qCDebug(logData) << QString("忽略未处理的服务端JSON type: %1").arg(packetType);
+}
+
+void MainWindow::applyVehiclePartsFromServer(const QJsonArray &databody)
+{
+    qCInfo(logData) << QString("开始同步服务端车型数据，共 %1 条").arg(databody.size());
+
+    QMap<QString, ModelManager::ModelInfo> incoming;
+    for (const QJsonValue &val : databody) {
+        if (!val.isObject()) {
+            continue;
+        }
+        const QJsonObject obj = val.toObject();
+        const QString code = obj.value(QStringLiteral("vehicle_code")).toString().trimmed();
+        if (code.isEmpty()) {
+            qCWarning(logData) << "vehicleparts 条目缺少 vehicle_code，已跳过";
+            continue;
+        }
+
+        const QString vehicleName = obj.value(QStringLiteral("vehicle_name")).toString().trimmed();
+        const QString partName = obj.value(QStringLiteral("part_name")).toString().trimmed();
+        const QString name = vehicleName + partName;
+        if (name.isEmpty()) {
+            qCWarning(logData) << QString("vehicleparts 条目车型名称为空，已跳过: %1").arg(code);
+            continue;
+        }
+
+        ModelManager::ModelInfo info;
+        info.code = code;
+        info.assemblyNumber = obj.value(QStringLiteral("assembly_id")).toString().trimmed();
+        info.name = name;
+        const int qty = obj.value(QStringLiteral("storage_quantity")).toInt();
+        info.quantity = qty > 0 ? qty : 1;
+        incoming.insert(code, info);
+    }
+
+    const QList<ModelManager::ModelInfo> existing = m_modelManager->getAllModels();
+    QStringList toRemove;
+    for (const ModelManager::ModelInfo &model : existing) {
+        if (!incoming.contains(model.code)) {
+            toRemove.append(model.code);
         }
     }
-    
-    // TODO: 后续实现其他服务端数据解析
+    for (const QString &code : std::as_const(toRemove)) {
+        m_modelManager->removeModel(code);
+    }
+
+    for (auto it = incoming.constBegin(); it != incoming.constEnd(); ++it) {
+        const ModelManager::ModelInfo &info = it.value();
+        if (m_modelManager->hasModel(info.code)) {
+            ModelManager::ModelInfo updated = m_modelManager->getModelInfo(info.code);
+            updated.assemblyNumber = info.assemblyNumber;
+            updated.name = info.name;
+            updated.quantity = info.quantity;
+            m_modelManager->updateModel(info.code, updated);
+        } else {
+            m_modelManager->addModel(info.code, info.name, info.quantity, QStringLiteral("#D0FFD0"), info.assemblyNumber);
+        }
+    }
+
+    ensureWarehouseRowsForAllModels();
+    updateED2StatisticsTable();
+    updateED3StatisticsTable();
+    updateAssemblyPickupTable();
+    updateSummaryModelComboBox();
+    updateAssemblyModelComboBox();
+
+    qCInfo(logData) << QString("服务端车型同步完成，当前车型数: %1").arg(m_modelManager->getModelCount());
+}
+
+void MainWindow::ensureWarehouseRowsForAllModels()
+{
+    const QList<ModelManager::ModelInfo> models = m_modelManager->getAllModels();
+    for (const ModelManager::ModelInfo &model : models) {
+        bool found = false;
+        for (int i = 0; i < ui->tableWidget_warehouse->rowCount(); ++i) {
+            QTableWidgetItem *codeItem = ui->tableWidget_warehouse->item(i, 0);
+            if (!codeItem || codeItem->text() != model.code) {
+                continue;
+            }
+            found = true;
+            QTableWidgetItem *nameItem = ui->tableWidget_warehouse->item(i, 1);
+            if (nameItem && nameItem->text() != model.name) {
+                nameItem->setText(model.name);
+                WarehouseArea warehouse;
+                warehouse.modelCode = model.code;
+                warehouse.modelName = model.name;
+                QTableWidgetItem *maxStockItem = ui->tableWidget_warehouse->item(i, 2);
+                QTableWidgetItem *standardStockItem = ui->tableWidget_warehouse->item(i, 3);
+                QTableWidgetItem *minStockItem = ui->tableWidget_warehouse->item(i, 4);
+                QTableWidgetItem *quantityItem = ui->tableWidget_warehouse->item(i, 6);
+                QTableWidgetItem *fullTrayItem = ui->tableWidget_warehouse->item(i, 8);
+                QTableWidgetItem *emptyTrayItem = ui->tableWidget_warehouse->item(i, 10);
+                QTableWidgetItem *backupStockItem = ui->tableWidget_warehouse->item(i, 11);
+                warehouse.maxStockPerUnit = maxStockItem ? maxStockItem->text().toInt() : 0;
+                warehouse.standardStockPerUnit = standardStockItem ? standardStockItem->text().toInt() : 0;
+                warehouse.minStockPerUnit = minStockItem ? minStockItem->text().toInt() : 0;
+                warehouse.quantity = quantityItem ? quantityItem->text().toInt() : 0;
+                warehouse.fullTrayCount = fullTrayItem ? fullTrayItem->text().toInt() : 0;
+                warehouse.emptyTrayCount = emptyTrayItem ? emptyTrayItem->text().toInt() : 0;
+                warehouse.backupStockPerUnit = backupStockItem ? backupStockItem->text().toInt() : 0;
+                saveWarehouseAreaToDatabase(warehouse);
+            }
+            break;
+        }
+        if (found) {
+            continue;
+        }
+
+        WarehouseArea warehouse;
+        warehouse.modelCode = model.code;
+        warehouse.modelName = model.name;
+        warehouse.maxStockPerUnit = 0;
+        warehouse.minStockPerUnit = 0;
+        warehouse.standardStockPerUnit = 0;
+        warehouse.quantity = 0;
+        warehouse.fullTrayCount = 0;
+        warehouse.emptyTrayCount = 0;
+        warehouse.backupStockPerUnit = 0;
+        addWarehouseTableRow(warehouse);
+        saveWarehouseAreaToDatabase(warehouse);
+        qCInfo(logData) << QString("库区补全车型行 - 代码:%1, 名称:%2").arg(model.code).arg(model.name);
+    }
 }
 
 void MainWindow::onServerTcpError(const QString &error)
@@ -4120,12 +4445,14 @@ void MainWindow::loadDataFromDatabase()
     QList<ModelInfo> models = m_database->loadModelInfos();
     for (const ModelInfo &model : models) {
         ModelManager::ModelInfo modelInfo;
+        modelInfo.assemblyNumber = model.assemblyNumber;
         modelInfo.code = model.code;
         modelInfo.name = model.name;
         modelInfo.quantity = model.quantity;
         modelInfo.color = model.color;
         
-        m_modelManager->addModel(modelInfo.code, modelInfo.name, modelInfo.quantity, modelInfo.color);
+        m_modelManager->addModel(modelInfo.code, modelInfo.name, modelInfo.quantity, modelInfo.color,
+                                 modelInfo.assemblyNumber);
         addModelTableRow(modelInfo);
     }
     
@@ -4337,6 +4664,7 @@ void MainWindow::saveTrayRecordToDatabase(const DataModel::TrayRecord &record)
 void MainWindow::saveModelInfoToDatabase(const ModelManager::ModelInfo &model)
 {
     ModelInfo dbModel;
+    dbModel.assemblyNumber = model.assemblyNumber;
     dbModel.code = model.code;
     dbModel.name = model.name;
     dbModel.quantity = model.quantity;

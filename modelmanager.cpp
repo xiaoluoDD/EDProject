@@ -6,7 +6,8 @@ ModelManager::ModelManager(QObject *parent)
 {
 }
 
-bool ModelManager::addModel(const QString &code, const QString &name, int quantity, const QString &color)
+bool ModelManager::addModel(const QString &code, const QString &name, int quantity, const QString &color,
+                            const QString &assemblyNumber)
 {
     if (code.isEmpty() || name.isEmpty() || quantity <= 0) {
         qCWarning(logData) << QString("添加车型失败 - 代码:%1, 名称:%2, 数量:%3").arg(code).arg(name).arg(quantity);
@@ -18,7 +19,7 @@ bool ModelManager::addModel(const QString &code, const QString &name, int quanti
         return false;
     }
     
-    ModelInfo model(code, name, quantity, color);
+    ModelInfo model(code, name, quantity, color, assemblyNumber);
     m_models.insert(code, model);
     m_modelCount++;
     
@@ -90,6 +91,7 @@ bool ModelManager::updateModel(const QString &code, const ModelInfo &updatedMode
     model.name = updatedModel.name;
     model.quantity = updatedModel.quantity;
     model.color = updatedModel.color;  // 保持颜色，如果提供了新颜色则更新
+    model.assemblyNumber = updatedModel.assemblyNumber;
     
     qCInfo(logData) << QString("更新车型成功 - 代码:%1, 名称:%2->%3, 数量:%4->%5")
                     .arg(code).arg(oldName).arg(model.name).arg(oldQuantity).arg(model.quantity);

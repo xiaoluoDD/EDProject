@@ -45,6 +45,9 @@ public slots:
     
     // 设置重连配置
     void setReconnectConfig(bool autoReconnect, int reconnectInterval);
+
+    // 设置数据协议模式（需在 connectToServer 前调用）
+    void setProtocolMode(TcpClient::ProtocolMode mode);
     
     // 停止自动重连
     void stopAutoReconnect();
@@ -80,6 +83,7 @@ private:
     QTimer *m_reconnectTimer;
     bool m_isManualDisconnect;  // 标记是否是手动断开（手动断开时不自动重连）
     bool m_isSchedulingReconnectTimer;  // 标记是否正在调度重连定时器，防止重复调度
+    TcpClient::ProtocolMode m_protocolMode;
 };
 
 #endif // TCPWORKERTHREAD_H

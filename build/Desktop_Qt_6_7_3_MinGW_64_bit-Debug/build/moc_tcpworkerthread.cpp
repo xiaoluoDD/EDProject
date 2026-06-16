@@ -80,6 +80,9 @@ constexpr auto qt_meta_stringdata_CLASSTcpWorkerThreadENDCLASS = QtMocHelpers::s
     "setReconnectConfig",
     "autoReconnect",
     "reconnectInterval",
+    "setProtocolMode",
+    "TcpClient::ProtocolMode",
+    "mode",
     "stopAutoReconnect",
     "performConnectToServer",
     "attemptReconnect",
@@ -99,7 +102,7 @@ Q_CONSTINIT static const uint qt_meta_data_CLASSTcpWorkerThreadENDCLASS[] = {
       12,       // revision
        0,       // classname
        0,    0, // classinfo
-      21,   14, // methods
+      22,   14, // methods
        0,    0, // properties
        0,    0, // enums/sets
        0,    0, // constructors
@@ -107,29 +110,30 @@ Q_CONSTINIT static const uint qt_meta_data_CLASSTcpWorkerThreadENDCLASS[] = {
        8,       // signalCount
 
  // signals: name, argc, parameters, tag, flags, initial metatype offsets
-       1,    0,  140,    2, 0x06,    1 /* Public */,
-       3,    0,  141,    2, 0x06,    2 /* Public */,
-       4,    1,  142,    2, 0x06,    3 /* Public */,
-       6,    1,  145,    2, 0x06,    5 /* Public */,
-       8,    7,  148,    2, 0x06,    7 /* Public */,
-      16,   13,  163,    2, 0x06,   15 /* Public */,
-      30,    0,  190,    2, 0x06,   29 /* Public */,
-      31,    1,  191,    2, 0x06,   30 /* Public */,
+       1,    0,  146,    2, 0x06,    1 /* Public */,
+       3,    0,  147,    2, 0x06,    2 /* Public */,
+       4,    1,  148,    2, 0x06,    3 /* Public */,
+       6,    1,  151,    2, 0x06,    5 /* Public */,
+       8,    7,  154,    2, 0x06,    7 /* Public */,
+      16,   13,  169,    2, 0x06,   15 /* Public */,
+      30,    0,  196,    2, 0x06,   29 /* Public */,
+      31,    1,  197,    2, 0x06,   30 /* Public */,
 
  // slots: name, argc, parameters, tag, flags, initial metatype offsets
-      33,    2,  194,    2, 0x0a,   32 /* Public */,
-      36,    0,  199,    2, 0x0a,   35 /* Public */,
-      37,    1,  200,    2, 0x0a,   36 /* Public */,
-      38,    1,  203,    2, 0x0a,   38 /* Public */,
-      40,    0,  206,    2, 0x0a,   40 /* Public */,
-      41,    2,  207,    2, 0x0a,   41 /* Public */,
-      44,    0,  212,    2, 0x0a,   44 /* Public */,
-      45,    2,  213,    2, 0x08,   45 /* Private */,
-      46,    0,  218,    2, 0x08,   48 /* Private */,
-      47,    0,  219,    2, 0x08,   49 /* Private */,
-      48,    0,  220,    2, 0x08,   50 /* Private */,
-      49,    1,  221,    2, 0x08,   51 /* Private */,
-      50,    0,  224,    2, 0x08,   53 /* Private */,
+      33,    2,  200,    2, 0x0a,   32 /* Public */,
+      36,    0,  205,    2, 0x0a,   35 /* Public */,
+      37,    1,  206,    2, 0x0a,   36 /* Public */,
+      38,    1,  209,    2, 0x0a,   38 /* Public */,
+      40,    0,  212,    2, 0x0a,   40 /* Public */,
+      41,    2,  213,    2, 0x0a,   41 /* Public */,
+      44,    1,  218,    2, 0x0a,   44 /* Public */,
+      47,    0,  221,    2, 0x0a,   46 /* Public */,
+      48,    2,  222,    2, 0x08,   47 /* Private */,
+      49,    0,  227,    2, 0x08,   50 /* Private */,
+      50,    0,  228,    2, 0x08,   51 /* Private */,
+      51,    0,  229,    2, 0x08,   52 /* Private */,
+      52,    1,  230,    2, 0x08,   53 /* Private */,
+      53,    0,  233,    2, 0x08,   55 /* Private */,
 
  // signals: parameters
     QMetaType::Void,
@@ -148,6 +152,7 @@ Q_CONSTINIT static const uint qt_meta_data_CLASSTcpWorkerThreadENDCLASS[] = {
     QMetaType::Void, QMetaType::QString,   39,
     QMetaType::Void,
     QMetaType::Void, QMetaType::Bool, QMetaType::Int,   42,   43,
+    QMetaType::Void, 0x80000000 | 45,   46,
     QMetaType::Void,
     QMetaType::Void, QMetaType::QString, QMetaType::UShort,   34,   35,
     QMetaType::Void,
@@ -225,6 +230,9 @@ Q_CONSTINIT const QMetaObject TcpWorkerThread::staticMetaObject = { {
         QtPrivate::TypeAndForceComplete<void, std::false_type>,
         QtPrivate::TypeAndForceComplete<bool, std::false_type>,
         QtPrivate::TypeAndForceComplete<int, std::false_type>,
+        // method 'setProtocolMode'
+        QtPrivate::TypeAndForceComplete<void, std::false_type>,
+        QtPrivate::TypeAndForceComplete<TcpClient::ProtocolMode, std::false_type>,
         // method 'stopAutoReconnect'
         QtPrivate::TypeAndForceComplete<void, std::false_type>,
         // method 'performConnectToServer'
@@ -266,13 +274,14 @@ void TcpWorkerThread::qt_static_metacall(QObject *_o, QMetaObject::Call _c, int 
         case 11: _t->sendString((*reinterpret_cast< std::add_pointer_t<QString>>(_a[1]))); break;
         case 12: _t->queryConnectionStatus(); break;
         case 13: _t->setReconnectConfig((*reinterpret_cast< std::add_pointer_t<bool>>(_a[1])),(*reinterpret_cast< std::add_pointer_t<int>>(_a[2]))); break;
-        case 14: _t->stopAutoReconnect(); break;
-        case 15: _t->performConnectToServer((*reinterpret_cast< std::add_pointer_t<QString>>(_a[1])),(*reinterpret_cast< std::add_pointer_t<quint16>>(_a[2]))); break;
-        case 16: _t->attemptReconnect(); break;
-        case 17: _t->onClientConnected(); break;
-        case 18: _t->onClientDisconnected(); break;
-        case 19: _t->onClientError((*reinterpret_cast< std::add_pointer_t<QString>>(_a[1]))); break;
-        case 20: _t->startReconnectTimer(); break;
+        case 14: _t->setProtocolMode((*reinterpret_cast< std::add_pointer_t<TcpClient::ProtocolMode>>(_a[1]))); break;
+        case 15: _t->stopAutoReconnect(); break;
+        case 16: _t->performConnectToServer((*reinterpret_cast< std::add_pointer_t<QString>>(_a[1])),(*reinterpret_cast< std::add_pointer_t<quint16>>(_a[2]))); break;
+        case 17: _t->attemptReconnect(); break;
+        case 18: _t->onClientConnected(); break;
+        case 19: _t->onClientDisconnected(); break;
+        case 20: _t->onClientError((*reinterpret_cast< std::add_pointer_t<QString>>(_a[1]))); break;
+        case 21: _t->startReconnectTimer(); break;
         default: ;
         }
     } else if (_c == QMetaObject::RegisterMethodArgumentMetaType) {
@@ -366,13 +375,13 @@ int TcpWorkerThread::qt_metacall(QMetaObject::Call _c, int _id, void **_a)
     if (_id < 0)
         return _id;
     if (_c == QMetaObject::InvokeMetaMethod) {
-        if (_id < 21)
+        if (_id < 22)
             qt_static_metacall(this, _c, _id, _a);
-        _id -= 21;
+        _id -= 22;
     } else if (_c == QMetaObject::RegisterMethodArgumentMetaType) {
-        if (_id < 21)
+        if (_id < 22)
             qt_static_metacall(this, _c, _id, _a);
-        _id -= 21;
+        _id -= 22;
     }
     return _id;
 }

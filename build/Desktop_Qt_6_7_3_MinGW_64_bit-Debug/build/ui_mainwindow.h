@@ -835,14 +835,16 @@ public:
         verticalLayout_list->addLayout(horizontalLayout_control);
 
         tableWidget_models = new QTableWidget(groupBox_model_list);
-        if (tableWidget_models->columnCount() < 3)
-            tableWidget_models->setColumnCount(3);
+        if (tableWidget_models->columnCount() < 4)
+            tableWidget_models->setColumnCount(4);
         QTableWidgetItem *__qtablewidgetitem50 = new QTableWidgetItem();
         tableWidget_models->setHorizontalHeaderItem(0, __qtablewidgetitem50);
         QTableWidgetItem *__qtablewidgetitem51 = new QTableWidgetItem();
         tableWidget_models->setHorizontalHeaderItem(1, __qtablewidgetitem51);
         QTableWidgetItem *__qtablewidgetitem52 = new QTableWidgetItem();
         tableWidget_models->setHorizontalHeaderItem(2, __qtablewidgetitem52);
+        QTableWidgetItem *__qtablewidgetitem53 = new QTableWidgetItem();
+        tableWidget_models->setHorizontalHeaderItem(3, __qtablewidgetitem53);
         tableWidget_models->setObjectName("tableWidget_models");
         tableWidget_models->setAlternatingRowColors(true);
         tableWidget_models->setSelectionBehavior(QAbstractItemView::SelectionBehavior::SelectRows);
@@ -936,12 +938,12 @@ public:
         tableWidget_statistics = new QTableWidget(groupBox_statistics);
         if (tableWidget_statistics->columnCount() < 3)
             tableWidget_statistics->setColumnCount(3);
-        QTableWidgetItem *__qtablewidgetitem53 = new QTableWidgetItem();
-        tableWidget_statistics->setHorizontalHeaderItem(0, __qtablewidgetitem53);
         QTableWidgetItem *__qtablewidgetitem54 = new QTableWidgetItem();
-        tableWidget_statistics->setHorizontalHeaderItem(1, __qtablewidgetitem54);
+        tableWidget_statistics->setHorizontalHeaderItem(0, __qtablewidgetitem54);
         QTableWidgetItem *__qtablewidgetitem55 = new QTableWidgetItem();
-        tableWidget_statistics->setHorizontalHeaderItem(2, __qtablewidgetitem55);
+        tableWidget_statistics->setHorizontalHeaderItem(1, __qtablewidgetitem55);
+        QTableWidgetItem *__qtablewidgetitem56 = new QTableWidgetItem();
+        tableWidget_statistics->setHorizontalHeaderItem(2, __qtablewidgetitem56);
         tableWidget_statistics->setObjectName("tableWidget_statistics");
         tableWidget_statistics->setAlternatingRowColors(true);
         tableWidget_statistics->setSelectionBehavior(QAbstractItemView::SelectionBehavior::SelectRows);
@@ -1554,11 +1556,13 @@ public:
         pushButton_refresh->setText(QCoreApplication::translate("MainWindow", "\345\210\267\346\226\260", nullptr));
         pushButton_edit_models->setText(QCoreApplication::translate("MainWindow", "\344\277\256\346\224\271\350\275\246\345\236\213", nullptr));
         QTableWidgetItem *___qtablewidgetitem50 = tableWidget_models->horizontalHeaderItem(0);
-        ___qtablewidgetitem50->setText(QCoreApplication::translate("MainWindow", "\350\275\246\345\236\213\344\273\243\347\240\201", nullptr));
+        ___qtablewidgetitem50->setText(QCoreApplication::translate("MainWindow", "\350\243\205\351\205\215\347\274\226\345\217\267", nullptr));
         QTableWidgetItem *___qtablewidgetitem51 = tableWidget_models->horizontalHeaderItem(1);
-        ___qtablewidgetitem51->setText(QCoreApplication::translate("MainWindow", "\350\275\246\345\236\213\345\220\215\347\247\260", nullptr));
+        ___qtablewidgetitem51->setText(QCoreApplication::translate("MainWindow", "\350\275\246\345\236\213\344\273\243\347\240\201", nullptr));
         QTableWidgetItem *___qtablewidgetitem52 = tableWidget_models->horizontalHeaderItem(2);
-        ___qtablewidgetitem52->setText(QCoreApplication::translate("MainWindow", "\346\225\260\351\207\217", nullptr));
+        ___qtablewidgetitem52->setText(QCoreApplication::translate("MainWindow", "\350\275\246\345\236\213\345\220\215\347\247\260", nullptr));
+        QTableWidgetItem *___qtablewidgetitem53 = tableWidget_models->horizontalHeaderItem(3);
+        ___qtablewidgetitem53->setText(QCoreApplication::translate("MainWindow", "\346\225\260\351\207\217", nullptr));
         tabWidget->setTabText(tabWidget->indexOf(tab_model_management), QCoreApplication::translate("MainWindow", "\350\275\246\345\236\213\347\256\241\347\220\206", nullptr));
         groupBox_history_list->setTitle(QCoreApplication::translate("MainWindow", "\345\216\206\345\217\262\350\256\260\345\275\225\345\210\227\350\241\250", nullptr));
         radioButton_agt_slot_history->setText(QCoreApplication::translate("MainWindow", "AGT\346\273\221\346\247\275", nullptr));
@@ -1570,12 +1574,12 @@ public:
         dateTimeEdit_history_end->setDisplayFormat(QCoreApplication::translate("MainWindow", "yyyy-MM-dd HH:mm:ss", nullptr));
         pushButton_history_search->setText(QCoreApplication::translate("MainWindow", "\346\220\234\347\264\242", nullptr));
         groupBox_statistics->setTitle(QCoreApplication::translate("MainWindow", "\347\273\237\350\256\241\345\210\227\350\241\250", nullptr));
-        QTableWidgetItem *___qtablewidgetitem53 = tableWidget_statistics->horizontalHeaderItem(0);
-        ___qtablewidgetitem53->setText(QCoreApplication::translate("MainWindow", "\350\275\246\345\236\213\344\273\243\347\240\201", nullptr));
-        QTableWidgetItem *___qtablewidgetitem54 = tableWidget_statistics->horizontalHeaderItem(1);
-        ___qtablewidgetitem54->setText(QCoreApplication::translate("MainWindow", "\350\275\246\345\236\213\345\220\215\347\247\260", nullptr));
-        QTableWidgetItem *___qtablewidgetitem55 = tableWidget_statistics->horizontalHeaderItem(2);
-        ___qtablewidgetitem55->setText(QCoreApplication::translate("MainWindow", "\347\273\237\350\256\241\346\225\260\351\207\217", nullptr));
+        QTableWidgetItem *___qtablewidgetitem54 = tableWidget_statistics->horizontalHeaderItem(0);
+        ___qtablewidgetitem54->setText(QCoreApplication::translate("MainWindow", "\350\275\246\345\236\213\344\273\243\347\240\201", nullptr));
+        QTableWidgetItem *___qtablewidgetitem55 = tableWidget_statistics->horizontalHeaderItem(1);
+        ___qtablewidgetitem55->setText(QCoreApplication::translate("MainWindow", "\350\275\246\345\236\213\345\220\215\347\247\260", nullptr));
+        QTableWidgetItem *___qtablewidgetitem56 = tableWidget_statistics->horizontalHeaderItem(2);
+        ___qtablewidgetitem56->setText(QCoreApplication::translate("MainWindow", "\347\273\237\350\256\241\346\225\260\351\207\217", nullptr));
         tabWidget->setTabText(tabWidget->indexOf(tab_history_records), QCoreApplication::translate("MainWindow", "\345\216\206\345\217\262\350\256\260\345\275\225", nullptr));
         groupBox_tcp_settings->setTitle(QCoreApplication::translate("MainWindow", "PLC\351\200\232\350\256\257\350\256\276\347\275\256", nullptr));
         label_server_ip->setText(QCoreApplication::translate("MainWindow", "\346\234\215\345\212\241\345\231\250IP\345\234\260\345\235\200:", nullptr));

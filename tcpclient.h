@@ -12,8 +12,15 @@ class TcpClient : public QObject
     Q_OBJECT
 
 public:
+    enum class ProtocolMode {
+        Binary78,   // PLC 78字节二进制协议
+        JsonText    // 服务端 JSON 文本协议
+    };
+
     explicit TcpClient(QObject *parent = nullptr);
     ~TcpClient();
+
+    void setProtocolMode(ProtocolMode mode);
 
     // 连接和断开
     bool connectToServer(const QString &ipAddress, quint16 port);
@@ -58,6 +65,7 @@ private:
     QString m_serverAddress;
     quint16 m_serverPort;
     bool m_isConnected;
+    ProtocolMode m_protocolMode;
     
     // 数据解析相关成员变量
     QDateTime m_lastStatus1Time;

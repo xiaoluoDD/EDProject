@@ -998,6 +998,11 @@
              </attribute>
              <column>
               <property name="text">
+               <string>装配编号</string>
+              </property>
+             </column>
+             <column>
+              <property name="text">
                <string>车型代码</string>
               </property>
              </column>

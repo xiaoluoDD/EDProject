@@ -343,6 +343,7 @@ private:
     QTimer *m_serverHeartbeatTimer;       // 心跳发送定时器（30秒间隔）
     QTimer *m_serverHeartbeatResponseTimer;  // 响应超时定时器（单次10秒）
     int m_serverHeartbeatRetryCount;       // 当前重发次数（0-3）
+    QByteArray m_serverTcpJsonBuffer;      // 服务端 JSON 接收缓冲（处理粘包/分包）
     
     // PLC状态跟踪（用于去重，避免重复处理相同状态）
     QList<unsigned char> m_lastAgtSlotStatuses;  // AGT滑槽6个字节的上一次状态
@@ -364,6 +365,9 @@ private:
     void sendModelStatisticsToServer();  // 发送车型统计信息（所有车型一次性发送）
     void startPeriodicReport();            // 启动定时上报
     void stopPeriodicReport();             // 停止定时上报
+    void applyVehiclePartsFromServer(const QJsonArray &databody);  // 服务端 vehicleparts 整包同步车型
+    void ensureWarehouseRowsForAllModels();  // 确保库区存在所有车型行
+    void processServerJsonPayload(const QByteArray &jsonBytes);  // 解析并处理服务端 JSON
     
     // AGT指令TCP服务端相关方法
     void startAgtTcpServer();             // 启动AGT指令TCP服务端

@@ -9,6 +9,7 @@ TcpClient::TcpClient(QObject *parent)
     , m_socket(new QTcpSocket(this))
     , m_serverPort(0)
     , m_isConnected(false)
+    , m_protocolMode(ProtocolMode::Binary78)
 {
     qCInfo(logData) << "TcpClient初始化";
     
@@ -28,6 +29,11 @@ TcpClient::~TcpClient()
     if (m_isConnected) {
         disconnectFromServer();
     }
+}
+
+void TcpClient::setProtocolMode(ProtocolMode mode)
+{
+    m_protocolMode = mode;
 }
 
 bool TcpClient::connectToServer(const QString &ipAddress, quint16 port)
@@ -159,6 +165,8 @@ void TcpClient::onDataReceived()
         } else {
             qCWarning(logData) << "十六进制字符串长度不是偶数，无法转换";
         }
+    } else if (m_protocolMode == ProtocolMode::JsonText) {
+        emit dataReceived(data);
     } else {
         // 处理二进制数据
         processHexData(data);

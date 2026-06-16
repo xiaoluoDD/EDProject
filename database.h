@@ -142,6 +142,7 @@ struct TrayRecord {
 
 struct ModelInfo {
     int id;
+    QString assemblyNumber;  // 装配编号
     QString code;
     QString name;
     int quantity;

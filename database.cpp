@@ -143,6 +143,7 @@ bool Database::createTables()
     QString createModelInfosTable = R"(
         CREATE TABLE IF NOT EXISTS model_infos (
             id INT PRIMARY KEY AUTO_INCREMENT,
+            assembly_number VARCHAR(50) DEFAULT '',
             code VARCHAR(50) UNIQUE NOT NULL,
             name VARCHAR(100) NOT NULL,
             quantity INT DEFAULT 0,
@@ -305,6 +306,14 @@ bool Database::createTables()
     // MySQL不支持IF NOT EXISTS，需要先检查列是否存在
     QSqlQuery checkQuery(m_database);
     
+    // 检查 model_infos.assembly_number 列是否存在
+    checkQuery.prepare("SHOW COLUMNS FROM model_infos LIKE 'assembly_number'");
+    if (checkQuery.exec() && !checkQuery.next()) {
+        if (executeQuery("ALTER TABLE model_infos ADD COLUMN assembly_number VARCHAR(50) DEFAULT '' AFTER id")) {
+            qCInfo(logData) << "已为model_infos表添加assembly_number列";
+        }
+    }
+
     // 检查quantity列是否存在
     checkQuery.prepare("SHOW COLUMNS FROM warehouse_area LIKE 'quantity'");
     if (checkQuery.exec() && !checkQuery.next()) {
@@ -748,9 +757,10 @@ bool Database::saveModelInfo(const ModelInfo &model)
 {
     QString sql = R"(
         INSERT INTO model_infos 
-        (code, name, quantity, color, updated_at)
-        VALUES (?, ?, ?, ?, NOW())
+        (assembly_number, code, name, quantity, color, updated_at)
+        VALUES (?, ?, ?, ?, ?, NOW())
         ON DUPLICATE KEY UPDATE
+            assembly_number = VALUES(assembly_number),
             name = VALUES(name),
             quantity = VALUES(quantity),
             color = VALUES(color),
@@ -758,6 +768,7 @@ bool Database::saveModelInfo(const ModelInfo &model)
     )";
     
     QVariantList params = {
+        model.assemblyNumber,
         model.code,
         model.name,
         model.quantity,
@@ -782,6 +793,9 @@ QList<ModelInfo> Database::loadModelInfos()
     while (query.next()) {
         ModelInfo model;
         model.id = query.value("id").toInt();
+        if (query.record().indexOf("assembly_number") >= 0) {
+            model.assemblyNumber = query.value("assembly_number").toString();
+        }
         model.code = query.value("code").toString();
         model.name = query.value("name").toString();
         model.quantity = query.value("quantity").toInt();
@@ -800,11 +814,12 @@ bool Database::updateModelInfo(const ModelInfo &model)
 {
     QString sql = R"(
         UPDATE model_infos 
-        SET name = ?, quantity = ?, color = ?, updated_at = CURRENT_TIMESTAMP
+        SET assembly_number = ?, name = ?, quantity = ?, color = ?, updated_at = CURRENT_TIMESTAMP
         WHERE code = ?
     )";
     
     QVariantList params = {
+        model.assemblyNumber,
         model.name,
         model.quantity,
         model.color,

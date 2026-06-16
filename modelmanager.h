@@ -15,18 +15,21 @@ public:
 
     // 车型信息结构
     struct ModelInfo {
+        QString assemblyNumber;  // 装配编号
         QString code;        // 车型代码
         QString name;        // 车型名称
         int quantity;        // 数量
         QString color;       // 颜色（十六进制格式，如#FF0000）
         
         ModelInfo() : quantity(0), color("#D0FFD0") {} // 默认颜色：浅绿色
-        ModelInfo(const QString &c, const QString &n, int q, const QString &col = "#D0FFD0") 
-            : code(c), name(n), quantity(q), color(col) {}
+        ModelInfo(const QString &c, const QString &n, int q, const QString &col = "#D0FFD0",
+                  const QString &assemblyNum = QString())
+            : assemblyNumber(assemblyNum), code(c), name(n), quantity(q), color(col) {}
     };
 
     // 添加车型
-    bool addModel(const QString &code, const QString &name, int quantity, const QString &color = "#90EE90");
+    bool addModel(const QString &code, const QString &name, int quantity, const QString &color = "#90EE90",
+                  const QString &assemblyNumber = QString());
     
     // 移除车型
     bool removeModel(const QString &code);
