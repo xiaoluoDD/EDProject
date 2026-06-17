@@ -3515,6 +3515,7 @@ void MainWindow::processServerJsonPayload(const QByteArray &jsonBytes)
         && obj.value(QStringLiteral("success")).toBool()) {
         m_serverHeartbeatResponseTimer->stop();
         m_serverHeartbeatRetryCount = 0;
+        m_serverHeartbeatTimer->start();  // 收到pong后重新启动，30秒后发下一轮ping
         qCInfo(logData) << "收到服务端心跳pong响应";
         return;
     }
