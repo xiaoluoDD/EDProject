@@ -136,6 +136,7 @@ private slots:
     // 表格筛选相关槽函数
     void onTableHeaderClicked(int column);
     void onWarehouseTableHeaderClicked(int column);
+    void onWarehouseTableHeaderDoubleClicked(int column);
     void onModelsTableHeaderClicked(int column);
     void onAgtSlotTableHeaderClicked(int column);
     void onAssemblyTableHeaderClicked(int column);
@@ -284,6 +285,8 @@ private:
     QMap<int, QString> m_ed2Filters;  // ED2表格的筛选条件（列索引 -> 筛选值）
     QMap<int, QString> m_ed3Filters;  // ED3表格的筛选条件（列索引 -> 筛选值）
     QMap<int, QString> m_warehouseFilters;  // 库区管理表格的筛选条件（列索引 -> 筛选值）
+    QTimer m_warehouseFilterTimer;
+    int m_pendingWarehouseColumn = -1;
     QMap<int, QString> m_modelsFilters;  // 车型管理表格的筛选条件（列索引 -> 筛选值）
     QMap<int, QString> m_agtSlotFilters;  // AGT滑槽记录表格的筛选条件（列索引 -> 筛选值）（已废弃，改用4个独立表格）
     QMap<int, QString> m_agtSlotFullInFilters;  // AGT滑槽实托盘搬入表格的筛选条件

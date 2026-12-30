@@ -2,6 +2,7 @@
 #include "ui_mainwindow.h"
 #include "logger.h"
 #include "agtslottabledelegate.h"
+#include <QApplication>
 #include <QHeaderView>
 #include <QMenu>
 #include <QCursor>
@@ -26,6 +27,18 @@
 #endif
 
 namespace {
+
+const QMap<int, QString> warehouseHeaderKeys = {
+    {2, "WarehouseHeaders/maximum"},
+    {3, "WarehouseHeaders/standard"},
+    {4, "WarehouseHeaders/minimum"},
+    {5, "WarehouseHeaders/warning"}
+};
+
+QString configFilePath()
+{
+    return QDir(QCoreApplication::applicationDirPath()).filePath("config.ini");
+}
 
 bool extractCompleteJsonObject(QByteArray &buffer, QByteArray &jsonOut)
 {
@@ -681,12 +694,24 @@ void MainWindow::setupTable()
     
     // 设置表头高度以容纳两级表头
     multiHeader->setFixedHeight(50);
+    multiHeader->setSectionsClickable(true);
     
     // 设置库区管理表头
     QStringList warehouseHeaders;
     warehouseHeaders << "车型代码" << "车型名称" << "最大在库/托（4H）" << "标准在库/托（3.5H）" 
                      << "最小在库/托（2.5H）" << "警戒在库/托（0.5H）" << "在库数量（台）" << "ED线" << "实托盘（个）" << "合计" << "空托盘（个）" << "备用在库/台";
     ui->tableWidget_warehouse->setHorizontalHeaderLabels(warehouseHeaders);
+    QSettings settings(configFilePath(), QSettings::IniFormat);
+    for (auto it = warehouseHeaderKeys.cbegin(); it != warehouseHeaderKeys.cend(); ++it) {
+        auto *item = ui->tableWidget_warehouse->horizontalHeaderItem(it.key());
+        const QString title = settings.value(it.value()).toString().trimmed();
+        if (!title.isEmpty()) {
+            item->setText(title);
+        }
+        // 保存原始标题，避免把筛选标记带入编辑框。
+        item->setData(Qt::UserRole, item->text());
+        item->setToolTip(item->text() + "\n双击修改标题");
+    }
     
     // 设置父级表头：ED线、实托盘、合计（列7、8、9）的父级表头，在库数量（台）列不在其中
     multiHeader->setParentHeader(7, 3, "实际在库/台");
@@ -828,6 +853,15 @@ void MainWindow::setupTableFilter()
     // 连接库区管理表格表头点击信号
     connect(ui->tableWidget_warehouse->horizontalHeader(), &QHeaderView::sectionClicked, 
             this, &MainWindow::onWarehouseTableHeaderClicked);
+    connect(ui->tableWidget_warehouse->horizontalHeader(), &QHeaderView::sectionDoubleClicked,
+            this, &MainWindow::onWarehouseTableHeaderDoubleClicked);
+    m_warehouseFilterTimer.setSingleShot(true);
+    m_warehouseFilterTimer.setTimerType(Qt::PreciseTimer);
+    connect(&m_warehouseFilterTimer, &QTimer::timeout, this, [this]() {
+        if (ui->tableWidget_warehouse->isVisible() && !QApplication::activeModalWidget()) {
+            showFilterMenu(ui->tableWidget_warehouse, m_pendingWarehouseColumn);
+        }
+    });
     
     // 连接车型管理表格表头点击信号
     connect(ui->tableWidget_models->horizontalHeader(), &QHeaderView::sectionClicked, 
@@ -866,7 +900,47 @@ void MainWindow::onED3TableHeaderClicked(int column)
 
 void MainWindow::onWarehouseTableHeaderClicked(int column)
 {
+    m_warehouseFilterTimer.stop();
+    if (warehouseHeaderKeys.contains(column)) {
+        // 等待双击判定，避免第一次点击就打开筛选菜单。
+        m_pendingWarehouseColumn = column;
+        m_warehouseFilterTimer.start(QApplication::doubleClickInterval());
+        return;
+    }
     showFilterMenu(ui->tableWidget_warehouse, column);
+}
+
+void MainWindow::onWarehouseTableHeaderDoubleClicked(int column)
+{
+    m_warehouseFilterTimer.stop();
+    if (!warehouseHeaderKeys.contains(column)) {
+        return;
+    }
+
+    auto *item = ui->tableWidget_warehouse->horizontalHeaderItem(column);
+    const QString currentTitle = item->data(Qt::UserRole).toString();
+    bool ok = false;
+    const QString title = QInputDialog::getText(this, "修改库区表头", "请输入列标题",
+                                               QLineEdit::Normal, currentTitle, &ok).trimmed();
+    if (!ok || title == currentTitle) {
+        return;
+    }
+    if (title.isEmpty()) {
+        QMessageBox::warning(this, "修改库区表头", "标题不能为空。");
+        return;
+    }
+
+    QSettings settings(configFilePath(), QSettings::IniFormat);
+    settings.setValue(warehouseHeaderKeys.value(column), title);
+    settings.sync();
+    if (settings.status() != QSettings::NoError) {
+        QMessageBox::warning(this, "保存失败", "无法保存列标题，请检查 config.ini 的写入权限。");
+        return;
+    }
+
+    item->setData(Qt::UserRole, title);
+    item->setToolTip(title + "\n双击修改标题");
+    updateTableHeaderStyle(ui->tableWidget_warehouse);
 }
 
 void MainWindow::onModelsTableHeaderClicked(int column)
@@ -1047,6 +1121,9 @@ void MainWindow::clearFilter(QTableWidget *table)
 
 bool MainWindow::isDateTimeColumn(QTableWidget *table, int column)
 {
+    if (table == ui->tableWidget_warehouse) {
+        return false;
+    }
     // 获取表头文本
     QTableWidgetItem *headerItem = table->horizontalHeaderItem(column);
     if (!headerItem) {
@@ -1127,6 +1204,13 @@ void MainWindow::updateTableHeaderStyle(QTableWidget *table)
     for (int col = 0; col < table->columnCount(); ++col) {
         QTableWidgetItem *headerItem = table->horizontalHeaderItem(col);
         if (headerItem) {
+            if (table == ui->tableWidget_warehouse && warehouseHeaderKeys.contains(col)) {
+                const QString title = headerItem->data(Qt::UserRole).toString();
+                const bool filtered = filters->contains(col);
+                headerItem->setText(filtered ? title + " [筛选]" : title);
+                headerItem->setForeground(filtered ? QBrush(QColor("#2196F3")) : QBrush());
+                continue;
+            }
             QString headerText = headerItem->text();
             if (filters->contains(col)) {
                 // 有筛选的列，在表头文本后添加标记
@@ -4905,10 +4989,7 @@ void MainWindow::loadServerConfigFromDatabase()
 
 void MainWindow::saveDatabaseConfigToFile(const QString &hostName, int port, const QString &databaseName, const QString &userName, const QString &password)
 {
-    // 获取exe同级目录路径
-    QString exePath = QCoreApplication::applicationFilePath();
-    QDir exeDir = QFileInfo(exePath).absoluteDir();
-    QString configPath = exeDir.absoluteFilePath("config.ini");
+    const QString configPath = configFilePath();
     
     qCInfo(logData) << QString("保存数据库配置到文件: %1").arg(configPath);
     
@@ -4933,10 +5014,7 @@ void MainWindow::saveDatabaseConfigToFile(const QString &hostName, int port, con
 
 void MainWindow::loadDatabaseConfigFromFile()
 {
-    // 获取exe同级目录路径
-    QString exePath = QCoreApplication::applicationFilePath();
-    QDir exeDir = QFileInfo(exePath).absoluteDir();
-    QString configPath = exeDir.absoluteFilePath("config.ini");
+    const QString configPath = configFilePath();
     
     qCInfo(logData) << QString("从配置文件加载数据库配置: %1").arg(configPath);
     
@@ -9222,13 +9300,14 @@ void MainWindow::sendModelStatisticsToServer()
         }
     }
     
+    // ED2 的“送入”和 ED3 的“投入”都保存为“进入”状态，异常取出单独记录。
     // 统计ED2数据（按车型名称）
     QMap<QString, int> ed2EntryCount;  // 车型名称 -> 进入次数
     QMap<QString, int> ed2ExitCount;   // 车型名称 -> 取出次数
     for (const TrayRecord &record : ed2Records) {
-        if (record.operation.contains("进入")) {
+        if (record.status == "进入") {
             ed2EntryCount[record.modelType]++;
-        } else if (record.operation.contains("取出")) {
+        } else if (record.status == "取出") {
             ed2ExitCount[record.modelType]++;
         }
     }
@@ -9237,9 +9316,9 @@ void MainWindow::sendModelStatisticsToServer()
     QMap<QString, int> ed3EntryCount;  // 车型名称 -> 进入次数
     QMap<QString, int> ed3ExitCount;   // 车型名称 -> 取出次数
     for (const TrayRecord &record : ed3Records) {
-        if (record.operation.contains("进入")) {
+        if (record.status == "进入") {
             ed3EntryCount[record.modelType]++;
-        } else if (record.operation.contains("取出")) {
+        } else if (record.status == "取出") {
             ed3ExitCount[record.modelType]++;
         }
     }
